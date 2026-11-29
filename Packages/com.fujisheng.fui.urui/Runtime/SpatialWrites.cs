@@ -13,7 +13,9 @@ namespace FUI.Rendering.URUI
         static readonly ConditionalWeakTable<Document, SpatialWrites> contexts = new ConditionalWeakTable<Document, SpatialWrites>();
         readonly Document document;
         readonly Dictionary<Element, HashSet<ElementAdapter>> pending = new Dictionary<Element, HashSet<ElementAdapter>>();
+        readonly List<ElementAdapter> active = new List<ElementAdapter>();
         readonly Stack<HashSet<ElementAdapter>> reusable = new Stack<HashSet<ElementAdapter>>();
+        readonly Stack<List<ElementAdapter>> dispatchScratch = new Stack<List<ElementAdapter>>();
         bool subscribed;
 
         SpatialWrites(Document document)
@@ -29,9 +31,13 @@ namespace FUI.Rendering.URUI
                 writers = reusable.Count == 0 ? new HashSet<ElementAdapter>() : reusable.Pop();
                 pending.Add(owner.Element, writers);
             }
-            writers.Add(owner);
+            if (writers.Add(owner))
+            {
+                active.Add(owner);
+            }
             if (!subscribed)
             {
+                document.LayoutUpdated += DispatchLayoutUpdated;
                 document.Unloaded += Clear;
                 subscribed = true;
             }
@@ -39,14 +45,19 @@ namespace FUI.Rendering.URUI
 
         internal void Remove(ElementAdapter owner)
         {
+            var removed = false;
             if (owner.Element != null && pending.TryGetValue(owner.Element, out var writers))
             {
-                writers.Remove(owner);
+                removed = writers.Remove(owner);
                 if (writers.Count == 0)
                 {
                     pending.Remove(owner.Element);
                     reusable.Push(writers);
                 }
+            }
+            if (removed || active.Count > 0)
+            {
+                active.Remove(owner);
             }
         }
 
@@ -62,20 +73,52 @@ namespace FUI.Rendering.URUI
             return false;
         }
 
+        void DispatchLayoutUpdated(Document owner)
+        {
+            if (active.Count == 0)
+            {
+                return;
+            }
+            var snapshot = dispatchScratch.Count > 0 ? dispatchScratch.Pop() : new List<ElementAdapter>();
+            snapshot.AddRange(active);
+            try
+            {
+                for (var i = 0; i < snapshot.Count; i++)
+                {
+                    snapshot[i].ApplyPendingSpatial(owner);
+                }
+            }
+            finally
+            {
+                snapshot.Clear();
+                if (dispatchScratch.Count < 8)
+                {
+                    dispatchScratch.Push(snapshot);
+                }
+            }
+        }
+
         void Clear(Document owner)
         {
-            var writers = new HashSet<ElementAdapter>();
-            foreach (var group in pending.Values)
-            {
-                writers.UnionWith(group);
-            }
+            var snapshot = dispatchScratch.Count > 0 ? dispatchScratch.Pop() : new List<ElementAdapter>();
+            snapshot.AddRange(active);
             pending.Clear();
+            active.Clear();
             reusable.Clear();
+            document.LayoutUpdated -= DispatchLayoutUpdated;
             document.Unloaded -= Clear;
             subscribed = false;
-            foreach (var writer in writers)
+            try
             {
-                writer.CancelPendingSpatial(owner);
+                for (var i = 0; i < snapshot.Count; i++)
+                {
+                    snapshot[i].CancelPendingSpatial(owner);
+                }
+            }
+            finally
+            {
+                snapshot.Clear();
+                dispatchScratch.Clear();
             }
         }
     }

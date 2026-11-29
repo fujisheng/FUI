@@ -15,9 +15,6 @@ namespace FUI.Rendering.URUI
         object publishingSpatialProperty;
         int spatialWriteVersion;
         bool spatialSubscribed;
-        bool spatialListening;
-        System.Action<Document> spatialCallback;
-        System.Action<Document> spatialUnloadCallback;
         bool awaitingLayout;
         bool pendingPosition;
         bool pendingWorld;
@@ -306,17 +303,9 @@ namespace FUI.Rendering.URUI
                 SpatialWrites.For(element.Document).Add(this);
                 spatialSubscribed = true;
             }
-            if (!spatialListening)
-            {
-                spatialCallback ??= ApplyPendingSpatial;
-                spatialUnloadCallback ??= ReleaseSpatialListener;
-                element.Document.LayoutUpdated += spatialCallback;
-                element.Document.Unloaded += spatialUnloadCallback;
-                spatialListening = true;
-            }
         }
 
-        void ApplyPendingSpatial(Document document)
+        internal void ApplyPendingSpatial(Document document)
         {
             if (element == null || !element.IsValid || !element.IsAttached)
             {
@@ -537,20 +526,16 @@ namespace FUI.Rendering.URUI
 
         void UnsubscribeSpatial(Document document)
         {
-            SpatialWrites.For(document).Remove(this);
+            if (spatialSubscribed && document)
+            {
+                SpatialWrites.For(document).Remove(this);
+            }
             spatialSubscribed = false;
         }
 
         void ReleaseSpatialListener(Document document)
         {
             CancelPendingSpatial(document);
-            if (!spatialListening)
-            {
-                return;
-            }
-            document.LayoutUpdated -= spatialCallback;
-            document.Unloaded -= spatialUnloadCallback;
-            spatialListening = false;
         }
 
         internal void CancelPendingSpatial(Document document)

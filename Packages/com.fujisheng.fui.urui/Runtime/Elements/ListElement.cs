@@ -370,6 +370,10 @@ namespace FUI.Rendering.URUI
         {
         }
 
+        protected virtual void OnItemDestroyed(Element item)
+        {
+        }
+
         protected Element CreateMeasurementItem()
         {
             var item = itemTemplate == null ? Stage.CreateHost(Element.Document, "flow-item-host") : GetInlinePrototype().Clone();
@@ -572,16 +576,28 @@ namespace FUI.Rendering.URUI
             DestroyEntry(instance, view, scope);
         }
 
-        static void DestroyEntry(ViewInstance instance, View view, ViewScope scope)
+        void DestroyEntry(ViewInstance instance, View view, ViewScope scope)
         {
             Exception failure = null;
+            var root = scope?.Root;
+            if (root != null)
+            {
+                try
+                {
+                    OnItemDestroyed(root);
+                }
+                catch (Exception error)
+                {
+                    failure = error;
+                }
+            }
             try
             {
                 instance?.DestroyProjection();
             }
             catch (Exception error)
             {
-                failure = error;
+                failure ??= error;
             }
             try
             {

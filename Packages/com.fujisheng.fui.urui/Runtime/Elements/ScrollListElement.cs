@@ -379,6 +379,11 @@ namespace FUI.Rendering.URUI
             positionedItems[item] = rect;
         }
 
+        protected override void OnItemDestroyed(Element item)
+        {
+            positionedItems.Remove(item);
+        }
+
         public override void Dispose()
         {
             if (disposing)
