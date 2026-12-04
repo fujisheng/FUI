@@ -16,6 +16,7 @@ namespace FUI.Rendering.URUI
         bool ownsPresentation = true;
         readonly List<IElement> elements = new List<IElement>();
         readonly List<IDisposable> owned = new List<IDisposable>();
+        readonly List<Action<View>> generationActions = new List<Action<View>>();
         IReadOnlyList<ElementBinding> declaredBindings = Array.Empty<ElementBinding>();
         // Stores a single IElement directly in the common 1:1 case; promotes to List<IElement> only on duplicate names.
         readonly Dictionary<string, object> index = new Dictionary<string, object>();
@@ -25,6 +26,7 @@ namespace FUI.Rendering.URUI
         bool configuringGeneration;
         bool destroyed;
         bool resumeInitialization;
+        bool restoreEnterCompletion;
         bool inputFocusRequested;
         bool pendingInputFocus;
         Element previousInputFocus;
@@ -33,6 +35,9 @@ namespace FUI.Rendering.URUI
         public bool IsContentAvailable => initialized && !destroyed && scope.Document.IsLoaded;
         public event Action ContentUnavailable;
         public event Action ContentAvailable;
+#if UNITY_EDITOR
+        public static event Action<global::URUI.Documents.Document, Exception> EditorGenerationRestoreFailed;
+#endif
 
         /// <summary>
         /// 只显示作者资源；需要绑定时必须显式传入映射。
@@ -108,6 +113,23 @@ namespace FUI.Rendering.URUI
             }
         }
 
+        public void AddGenerationAction(Action<View> action)
+        {
+            if (destroyed)
+            {
+                throw new ObjectDisposedException(nameof(View));
+            }
+            if (action == null)
+            {
+                throw new ArgumentNullException(nameof(action));
+            }
+            generationActions.Add(action);
+            if (generationPrepared && !configuringGeneration && scope.Document.IsLoaded)
+            {
+                action(this);
+            }
+        }
+
         internal void ConfigureGeneration(Action<View> configure)
         {
             configureGeneration = configure ?? throw new ArgumentNullException(nameof(configure));
@@ -124,7 +146,11 @@ namespace FUI.Rendering.URUI
             configuringGeneration = true;
             try
             {
-                configureGeneration(this);
+                configureGeneration?.Invoke(this);
+                for (var i = 0; i < generationActions.Count; i++)
+                {
+                    generationActions[i](this);
+                }
                 generationPrepared = true;
             }
             finally
@@ -145,6 +171,7 @@ namespace FUI.Rendering.URUI
             pendingInputFocus |= inputFocusRequested;
             previousInputFocus = null;
             resumeInitialization |= initialized;
+            restoreEnterCompletion |= (EnterTransition as ClassTransition)?.HasCompleted == true;
             Exception failure = null;
             try
             {
@@ -180,6 +207,10 @@ namespace FUI.Rendering.URUI
                 try
                 {
                     PrepareGeneration();
+                    if (restoreEnterCompletion)
+                    {
+                        (EnterTransition as ClassTransition)?.ApplyCompletionClass();
+                    }
                     if (resumeInitialization)
                     {
                         Initialize();
@@ -187,6 +218,7 @@ namespace FUI.Rendering.URUI
                     notifyingBindings = true;
                     ContentAvailable?.Invoke();
                     resumeInitialization = false;
+                    restoreEnterCompletion = false;
                 }
                 catch (Exception error)
                 {
@@ -204,6 +236,9 @@ namespace FUI.Rendering.URUI
                     }
                     initialized = false;
                     var failure = ReleaseGeneration(error);
+#if UNITY_EDITOR
+                    EditorGenerationRestoreFailed?.Invoke(document, failure);
+#endif
                     System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
                 }
             });
@@ -688,6 +723,7 @@ namespace FUI.Rendering.URUI
             scope.Document.Unloaded -= SuspendDocument;
             scope.Document.Loaded -= RestoreDocument;
             var failure = ReleaseGeneration(null);
+            generationActions.Clear();
             ContentUnavailable = null;
             ContentAvailable = null;
             try
@@ -709,7 +745,7 @@ namespace FUI.Rendering.URUI
 
         Exception ReleaseGeneration(Exception failure)
         {
-            generationPrepared = configureGeneration == null;
+            generationPrepared = configureGeneration == null && generationActions.Count == 0;
             ClearExternalValueSources();
             for (var i = owned.Count - 1; i >= 0; i--)
             {

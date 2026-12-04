@@ -23,6 +23,7 @@ namespace FUI.Rendering.URUI
         readonly Func<Element> completionTargetResolver;
         readonly Func<IReadOnlyList<Element>> targetGroupResolver;
         AnimationPlayback playback;
+        bool completed;
         bool disposed;
 
         public ClassTransition(Element root, string className, Element completionElement, string prepareClassName = null, string completionClassName = null, Func<Element> completionTargetResolver = null)
@@ -48,6 +49,16 @@ namespace FUI.Rendering.URUI
         }
 
         public bool IsPlaying => playback != null && playback.IsPlaying;
+        internal bool HasCompleted => completed || (playback != null && playback.Finished.IsCompletedSuccessfully);
+
+        internal void ApplyCompletionClass()
+        {
+            if (root.IsValid && !string.IsNullOrEmpty(completionClassName))
+            {
+                root.AddToClassList(completionClassName);
+            }
+            completed = true;
+        }
 
         public ValueTask PlayAsync(CancellationToken cancellationToken)
         {
@@ -67,6 +78,7 @@ namespace FUI.Rendering.URUI
                     {
                         root.AddToClassList(completionClassName);
                     }
+                    completed = true;
                     return default;
                 }
                 playback = document.Animations.Play(root, className, AnimationGroup.FromAuthorTargets(() => new[] { immediateTarget }), cancellationToken, completionClassName);
@@ -96,10 +108,16 @@ namespace FUI.Rendering.URUI
             return target == null ? Array.Empty<Element>() : new[] { target };
         }
 
-        public void Stop()
+        public void Stop() => Stop(clearCompletion: true);
+
+        void Stop(bool clearCompletion)
         {
             CheckThread();
             var previous = playback;
+            if (!clearCompletion && previous != null && previous.Finished.IsCompletedSuccessfully)
+            {
+                completed = true;
+            }
             playback = null;
             previous?.Cancel();
             if (root.IsValid && !string.IsNullOrEmpty(prepareClassName))
@@ -110,9 +128,13 @@ namespace FUI.Rendering.URUI
             {
                 root.RemoveFromClassList(completionClassName);
             }
+            if (clearCompletion)
+            {
+                completed = false;
+            }
         }
 
-        void Unloaded(Document owner) => Stop();
+        void Unloaded(Document owner) => Stop(clearCompletion: false);
 
         void CheckThread()
         {
