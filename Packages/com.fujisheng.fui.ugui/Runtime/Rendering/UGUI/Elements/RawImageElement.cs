@@ -10,7 +10,7 @@ namespace FUI.Rendering.UGUI.Elements
     [DisallowMultipleComponent]
     [RequireComponent(typeof(RawImage))]
     [AddComponentMenu("FUI/Elements/Raw Image")]
-    public class RawImageElement : GraphicElement<RawImage>, IRawImageElement
+    public class RawImageElement : GraphicElement<RawImage>
     {
         AssetSourceSlot<Texture> textureSlot;
         AssetSourceSlot<Material> materialSlot;

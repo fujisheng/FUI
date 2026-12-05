@@ -44,11 +44,10 @@ namespace FUI.Rendering.URUI.Tests
         }
 
         [Test]
-        public void PlainFacetDoesNotAdvertiseButtonOrClickCapabilities()
+        public void PlainFacetDoesNotAdvertiseButtonCapabilities()
         {
             using var plain = new ElementAdapter(document.Q("plain"), "plain");
             Assert.IsFalse(plain is IButtonElement);
-            Assert.IsFalse(plain is IClickElement);
         }
         [Test]
         public void DisplayOnlyViewDoesNotInferBindingsFromMarkup()

@@ -9,13 +9,15 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 普通 overflow 作者容器的双向归一化滚动位置；轴、皮肤和手势由作者组合提供。
     /// </summary>
-    public sealed class ScrollPositionElement : ElementAdapter, IScrollPositionElement
+    public sealed class ScrollPositionElement : ElementAdapter, IScrollViewElement
     {
         readonly IDisposable subscription;
         bool reading;
         bool pending;
         public ScrollPositionElement(Element element, string name) : base(element, name)
         {
+            Horizontal = new BindableProperty<bool>(true, (_, value) => Element.Style.Set("overflow-x", value ? "auto" : "hidden"));
+            Vertical = new BindableProperty<bool>(true, (_, value) => Element.Style.Set("overflow-y", value ? "auto" : "hidden"));
             NormalizedScroll = new BindableProperty<ScrollPoint>(new ScrollPoint(0, 1), (_, value) =>
             {
                 if (reading)
@@ -25,16 +27,29 @@ namespace FUI.Rendering.URUI
                 pending = true;
                 Write();
             }, value => float.IsFinite(value.x) && float.IsFinite(value.y) ? new ScrollPoint(Mathf.Clamp01(value.x), Mathf.Clamp01(value.y)) : throw new ArgumentOutOfRangeException(nameof(value)));
+            ScrollChanged = new Command<ScrollPoint>();
             subscription = element.RegisterCallback<ScrollEvent>(evt =>
             {
                 if (ReferenceEquals(evt.Target, element) && !pending)
                 {
-                    Read();
+                    Read(true);
                 }
             });
             element.Document.LayoutUpdated += Layout;
         }
         public BindableProperty<ScrollPoint> NormalizedScroll
+        {
+            get;
+        }
+        public BindableProperty<bool> Horizontal
+        {
+            get;
+        }
+        public BindableProperty<bool> Vertical
+        {
+            get;
+        }
+        public Command<ScrollPoint> ScrollChanged
         {
             get;
         }
@@ -50,7 +65,7 @@ namespace FUI.Rendering.URUI
             Element.ScrollOffset = new Vector2(value.x * range.x, (1 - value.y) * range.y);
             pending = false;
         }
-        void Read()
+        void Read(bool fromScrollEvent)
         {
             if (Element == null || !Element.IsValid || !Element.HasLayout)
             {
@@ -67,6 +82,10 @@ namespace FUI.Rendering.URUI
             try
             {
                 NormalizedScroll.Value = next;
+                if (fromScrollEvent)
+                {
+                    ScrollChanged.Invoke(next);
+                }
             }
             finally
             {
@@ -85,7 +104,7 @@ namespace FUI.Rendering.URUI
             }
             else
             {
-                Read();
+                Read(false);
             }
         }
         public override void Dispose()
@@ -95,7 +114,10 @@ namespace FUI.Rendering.URUI
                 Element.Document.LayoutUpdated -= Layout;
             }
             subscription.Dispose();
+            Horizontal.Dispose();
+            Vertical.Dispose();
             NormalizedScroll.Dispose();
+            ScrollChanged.Dispose();
             base.Dispose();
         }
     }

@@ -111,22 +111,12 @@ namespace FUI.Tests
             File.WriteAllText(asmdefPath, "{\"name\":\"FUI.Test.Target\",\"rootNamespace\":\"FUI.Tests\"}");
             AssetDatabase.ImportAsset(asmdefPath, ImportAssetOptions.ForceSynchronousImport);
             var target = AssetDatabase.LoadAssetAtPath<AssemblyDefinitionAsset>(asmdefPath);
-            var settings = ScriptableObject.CreateInstance<ILPostProcessingSettings>();
-            try
-            {
-                settings.targetProject = target;
 
-                Assert.That(settings.GetTargetProjectName(), Is.EqualTo("FUI.Test.Target"));
-                Assert.That(settings.GetTargetAssemblyDefinitionPath(), Is.EqualTo(asmdefPath));
+            Assert.That(SetupWindow.GetTargetProjectName(target), Is.EqualTo("FUI.Test.Target"));
+            Assert.That(SetupWindow.GetTargetAssemblyDefinitionPath(target), Is.EqualTo(asmdefPath));
 
-                settings.targetProject = null;
-                Assert.Throws<Exception>(() => settings.GetTargetProjectName());
-                Assert.Throws<Exception>(() => settings.GetTargetAssemblyDefinitionPath());
-            }
-            finally
-            {
-                Object.DestroyImmediate(settings);
-            }
+            Assert.Throws<ArgumentNullException>(() => SetupWindow.GetTargetProjectName(null));
+            Assert.Throws<ArgumentNullException>(() => SetupWindow.GetTargetAssemblyDefinitionPath(null));
         }
 
         [Test]

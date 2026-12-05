@@ -140,8 +140,9 @@ namespace FUI.Infrastructure.Binding
                 return;
             }
 
-            // Command 生命周期从属于本次 Binding；页面解绑时统一取消仍在运行的异步命令。
-            var token = commandCancellation?.Token ?? CancellationToken.None;
+            // Command 生命周期从属于本次 Binding；仅在首次触发异步命令时分配 CTS，页面解绑时统一取消。
+            var cts = commandCancellation ??= new CancellationTokenSource();
+            var token = cts.Token;
             ValueTask operation;
             try
             {
@@ -150,6 +151,12 @@ namespace FUI.Infrastructure.Binding
             catch (Exception exception)
             {
                 Log.Instance.LogException(exception);
+                return;
+            }
+
+            if (operation.IsCompletedSuccessfully)
+            {
+                operation.GetAwaiter().GetResult();
                 return;
             }
 
@@ -289,7 +296,7 @@ namespace FUI.Infrastructure.Binding
             // 只有 OnBinding 全部成功后才进入 Bound；中途异常必须撤销已经建立的监听。
             state = BindingState.Binding;
             commandCancellation?.Dispose();
-            commandCancellation = new CancellationTokenSource();
+            commandCancellation = null;
             ViewModel.PropertyChanged += OnPropertyChanged;
             try
             {
@@ -305,8 +312,8 @@ namespace FUI.Infrastructure.Binding
                 finally
                 {
                     ViewModel.PropertyChanged -= OnPropertyChanged;
-                    commandCancellation.Cancel();
-                    commandCancellation.Dispose();
+                    commandCancellation?.Cancel();
+                    commandCancellation?.Dispose();
                     commandCancellation = null;
                     state = BindingState.Unbound;
                     ForgetContent();

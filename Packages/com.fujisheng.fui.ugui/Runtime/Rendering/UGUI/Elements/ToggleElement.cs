@@ -23,8 +23,7 @@ namespace FUI.Rendering.UGUI.Elements
         /// </summary>
         public Command<bool> OnValueChanged { get; private set; }
 
-        BindableProperty<bool> IBoolValueElement.Value => IsOn;
-        Command<bool> IBoolValueElement.ValueChanged => OnValueChanged;
+        Command<bool> IToggleElement.ValueChanged => OnValueChanged;
 
         protected override void OnInitialize()
         {

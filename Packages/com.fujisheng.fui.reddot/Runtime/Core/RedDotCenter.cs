@@ -26,6 +26,7 @@ namespace FUI.RedDot
             public Action<RedDotState>[] CallbackBuffer = Array.Empty<Action<RedDotState>>();
             public RedDotState State;
             public int PendingCount;
+            public int PendingSourceUpdateCount;
             public bool HasPendingState;
             public double LastCalculationMilliseconds;
             public RedDotDiagnostic? LastDiagnostic;
@@ -139,10 +140,25 @@ namespace FUI.RedDot
             public int Compare(Node left, Node right) => right.TopologicalIndex.CompareTo(left.TopologicalIndex);
         }
 
+        /// <summary>缓存动态节点模板与其预计算前缀。</summary>
+        readonly struct DynamicTemplateEntry
+        {
+            public readonly RedDotDynamicTemplate Template;
+            public readonly string Prefix;
+
+            public DynamicTemplateEntry(RedDotDynamicTemplate template, string prefix)
+            {
+                Template = template;
+                Prefix = prefix;
+            }
+        }
+
         readonly int ownerThreadId = Thread.CurrentThread.ManagedThreadId;
         readonly Dictionary<RedDotKey, Node> nodes = new Dictionary<RedDotKey, Node>();
         readonly List<Node> topologicalNodes = new List<Node>();
-        readonly List<RedDotDynamicTemplate> dynamicTemplates = new List<RedDotDynamicTemplate>();
+        readonly Dictionary<Node, int> topologicalIndegrees = new Dictionary<Node, int>();
+        readonly Queue<Node> topologicalReady = new Queue<Node>();
+        readonly List<DynamicTemplateEntry> dynamicTemplates = new List<DynamicTemplateEntry>();
         readonly Dictionary<long, RuleEntry> rules = new Dictionary<long, RuleEntry>();
         readonly Dictionary<long, SourceEntry> sources = new Dictionary<long, SourceEntry>();
         readonly HashSet<RuleEntry> dirtyRules = new HashSet<RuleEntry>();
@@ -161,6 +177,8 @@ namespace FUI.RedDot
         ulong diagnosticsVersion;
         ulong activeBatchVersion;
         Action<RedDotDiagnostic> diagnosticReported;
+        bool topologyDirty;
+        internal int TopologyRebuildCount { get; private set; }
         bool flushing;
         bool disposing;
         bool disposed;
@@ -238,7 +256,8 @@ namespace FUI.RedDot
             }
             for (var index = 0; index < catalog.DynamicTemplates.Length; index++)
             {
-                dynamicTemplates.Add(catalog.DynamicTemplates[index]);
+                var template = catalog.DynamicTemplates[index];
+                dynamicTemplates.Add(new DynamicTemplateEntry(template, RedDotKey.DynamicPrefix(template.Parent, template.Segment)));
             }
             RebuildTopologicalOrder();
             TouchDiagnostics();
@@ -320,7 +339,7 @@ namespace FUI.RedDot
             {
                 return node.State;
             }
-            if (TryFindDynamicTemplate(key, out _))
+            if (TryFindDynamicTemplate(key, out _, out _))
             {
                 return new RedDotState(key, 0);
             }
@@ -478,6 +497,9 @@ namespace FUI.RedDot
                 nodes.Clear();
                 dynamicTemplates.Clear();
                 topologicalNodes.Clear();
+                topologicalIndegrees.Clear();
+                topologicalReady.Clear();
+                topologyDirty = false;
                 dirtyRules.Clear();
                 dirtyNodes.Clear();
                 pendingSourceUpdates.Clear();
@@ -526,7 +548,7 @@ namespace FUI.RedDot
             var prefixes = new HashSet<string>(StringComparer.Ordinal);
             for (var index = 0; index < dynamicTemplates.Count; index++)
             {
-                prefixes.Add(RedDotKey.DynamicPrefix(dynamicTemplates[index].Parent, dynamicTemplates[index].Segment));
+                prefixes.Add(dynamicTemplates[index].Prefix);
             }
             for (var index = 0; index < catalog.DynamicTemplates.Length; index++)
             {
@@ -615,9 +637,8 @@ namespace FUI.RedDot
                 return node;
             }
 
-            if (TryFindDynamicTemplate(key, out var template))
+            if (TryFindDynamicTemplate(key, out var template, out var prefix))
             {
-                var prefix = RedDotKey.DynamicPrefix(template.Parent, template.Segment);
                 node = new Node(new RedDotNodeDefinition(key, template.DebugName + " [" + key.Value.Substring(prefix.Length) + "]", template.Aggregator), true);
                 nodes.Add(key, node);
                 pruneCandidates.Add(node);
@@ -625,26 +646,27 @@ namespace FUI.RedDot
                 {
                     AddEdge(template.Parents[parentIndex], key);
                 }
-                RebuildTopologicalOrder();
+                topologyDirty = true;
                 TouchDiagnostics();
                 return node;
             }
             throw new KeyNotFoundException($"Red dot key '{key}' is not registered by a catalog.");
         }
 
-        bool TryFindDynamicTemplate(RedDotKey key, out RedDotDynamicTemplate template)
+        bool TryFindDynamicTemplate(RedDotKey key, out RedDotDynamicTemplate template, out string prefix)
         {
             for (var index = 0; index < dynamicTemplates.Count; index++)
             {
-                var candidate = dynamicTemplates[index];
-                var prefix = RedDotKey.DynamicPrefix(candidate.Parent, candidate.Segment);
-                if (key.Value.StartsWith(prefix, StringComparison.Ordinal) && key.Value.Length > prefix.Length)
+                var entry = dynamicTemplates[index];
+                if (key.Value.StartsWith(entry.Prefix, StringComparison.Ordinal) && key.Value.Length > entry.Prefix.Length)
                 {
-                    template = candidate;
+                    template = entry.Template;
+                    prefix = entry.Prefix;
                     return true;
                 }
             }
             template = default;
+            prefix = null;
             return false;
         }
 
@@ -656,29 +678,39 @@ namespace FUI.RedDot
             if (!child.Parents.Contains(parent)) child.Parents.Add(parent);
         }
 
+        void EnsureTopologicalOrder()
+        {
+            if (topologyDirty)
+            {
+                RebuildTopologicalOrder();
+            }
+        }
+
         void RebuildTopologicalOrder()
         {
             topologicalNodes.Clear();
-            var indegrees = new Dictionary<Node, int>(nodes.Count);
-            var ready = new Queue<Node>();
+            topologicalIndegrees.Clear();
+            topologicalReady.Clear();
             foreach (var pair in nodes)
             {
                 var node = pair.Value;
-                indegrees.Add(node, node.Parents.Count);
-                if (node.Parents.Count == 0) ready.Enqueue(node);
+                topologicalIndegrees.Add(node, node.Parents.Count);
+                if (node.Parents.Count == 0) topologicalReady.Enqueue(node);
             }
-            while (ready.Count > 0)
+            while (topologicalReady.Count > 0)
             {
-                var node = ready.Dequeue();
+                var node = topologicalReady.Dequeue();
                 topologicalNodes.Add(node);
                 for (var index = 0; index < node.Children.Count; index++)
                 {
                     var child = node.Children[index];
-                    var degree = indegrees[child] - 1;
-                    indegrees[child] = degree;
-                    if (degree == 0) ready.Enqueue(child);
+                    var degree = topologicalIndegrees[child] - 1;
+                    topologicalIndegrees[child] = degree;
+                    if (degree == 0) topologicalReady.Enqueue(child);
                 }
             }
+            topologicalIndegrees.Clear();
+            topologicalReady.Clear();
             if (topologicalNodes.Count != nodes.Count)
             {
                 throw new InvalidOperationException("The red dot graph contains a cycle.");
@@ -687,6 +719,8 @@ namespace FUI.RedDot
             {
                 topologicalNodes[index].TopologicalIndex = index;
             }
+            topologyDirty = false;
+            TopologyRebuildCount++;
         }
 
         void Invalidate(RuleEntry entry)
@@ -698,9 +732,18 @@ namespace FUI.RedDot
         void Publish(SourceEntry source, RedDotKey key, RedDotValue value)
         {
             EnsureUsable();
-            EnsureNode(key);
-            if (pendingSourceUpdates.TryGetValue(new SourceUpdateKey(source.Id, key), out var current) && current == value) return;
-            pendingSourceUpdates[new SourceUpdateKey(source.Id, key)] = value;
+            var node = EnsureNode(key);
+            var updateKey = new SourceUpdateKey(source.Id, key);
+            if (pendingSourceUpdates.TryGetValue(updateKey, out var current))
+            {
+                if (current == value) return;
+                pendingSourceUpdates[updateKey] = value;
+            }
+            else
+            {
+                pendingSourceUpdates.Add(updateKey, value);
+                node.PendingSourceUpdateCount++;
+            }
             TouchDiagnostics();
         }
 
@@ -716,7 +759,14 @@ namespace FUI.RedDot
         {
             // 同一 Source + RedDotKey 在一批中只保留最后一次发布值。
             sourceBatch.Clear();
-            foreach (var update in pendingSourceUpdates) sourceBatch.Add(update);
+            foreach (var update in pendingSourceUpdates)
+            {
+                if (nodes.TryGetValue(update.Key.Key, out var node) && node.PendingSourceUpdateCount > 0)
+                {
+                    node.PendingSourceUpdateCount--;
+                }
+                sourceBatch.Add(update);
+            }
             pendingSourceUpdates.Clear();
         }
 
@@ -754,6 +804,7 @@ namespace FUI.RedDot
                 {
                     changed = node.SourceValues.Remove(source.Id);
                     source.PublishedKeys.Remove(node.Key);
+                    if (!changed && node.IsDynamic) pruneCandidates.Add(node);
                 }
                 else if (!node.SourceValues.TryGetValue(source.Id, out var current) || current != update.Value)
                 {
@@ -767,6 +818,7 @@ namespace FUI.RedDot
 
         void SnapshotNodeBatch()
         {
+            EnsureTopologicalOrder();
             nodeBatch.Clear();
             foreach (var node in dirtyNodes) nodeBatch.Add(node);
             dirtyNodes.Clear();
@@ -923,11 +975,12 @@ namespace FUI.RedDot
             }
             pruneCandidates.Clear();
             pruneBatch.Clear();
-            if (removedAny) RebuildTopologicalOrder();
+            if (removedAny) topologyDirty = true;
         }
 
         static bool CanPrune(Node node) => node.IsDynamic && node.State.Count == 0 && node.Rules.Count == 0 &&
-                                           node.SourceValues.Count == 0 && node.Subscribers.Count == 0 && node.Children.Count == 0;
+                                           node.SourceValues.Count == 0 && node.PendingSourceUpdateCount == 0 &&
+                                           node.Subscribers.Count == 0 && node.Children.Count == 0;
 
         void RemoveRule(RuleEntry entry)
         {
@@ -971,13 +1024,17 @@ namespace FUI.RedDot
             {
                 if (update.Key.SourceId == entry.Id) pendingKeys.Add(update.Key);
             }
-            for (var index = 0; index < pendingKeys.Count; index++) pendingSourceUpdates.Remove(pendingKeys[index]);
             for (var index = 0; index < pendingKeys.Count; index++)
             {
-                if (nodes.TryGetValue(pendingKeys[index].Key, out var pendingNode) && pendingNode.IsDynamic)
+                pendingSourceUpdates.Remove(pendingKeys[index]);
+                if (nodes.TryGetValue(pendingKeys[index].Key, out var pendingNode))
                 {
-                    MarkDirty(pendingNode);
-                    pruneCandidates.Add(pendingNode);
+                    if (pendingNode.PendingSourceUpdateCount > 0) pendingNode.PendingSourceUpdateCount--;
+                    if (pendingNode.IsDynamic)
+                    {
+                        MarkDirty(pendingNode);
+                        pruneCandidates.Add(pendingNode);
+                    }
                 }
             }
             foreach (var key in entry.PublishedKeys)

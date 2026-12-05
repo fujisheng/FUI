@@ -53,6 +53,7 @@ namespace DirectionProbe
         public int Writes;
         public string Name => "Root";
         public IElement Parent => null;
+        public BindableProperty<bool> Visible { get; } = new BindableProperty<bool>(true);
         public BindableProperty<int> WorldPositionValue { get; }
         public ProbeElement()
         {

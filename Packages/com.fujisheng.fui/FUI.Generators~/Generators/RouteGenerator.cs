@@ -52,7 +52,8 @@ namespace FUI.Generators
         {
             // Route 的唯一变体由有效 View、ViewModel 和 Presenter 共同决定。
             var declarationList = declarations.ToArray();
-            var allTypes = GetAllTypes(compilation.Assembly.GlobalNamespace).ToArray();
+            var localTypes = GetAllTypes(compilation.Assembly.GlobalNamespace).ToArray();
+            var externalTypes = GetReferencedFuiTypes(compilation);
             var routes = new List<RouteInfo>();
             var hasBindingRegistry = false;
             foreach (var declaration in declarationList)
@@ -67,7 +68,7 @@ namespace FUI.Generators
                     continue;
                 }
 
-                var presenters = SelectPresenters(model, allTypes);
+                var presenters = SelectPresenters(model, localTypes, externalTypes);
                 for (var presenterIndex = 0; presenterIndex < presenters.Length; presenterIndex++)
                 {
                     var route = new RouteInfo
@@ -161,7 +162,7 @@ namespace FUI.Generators
         {
             var vm = route.ViewModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var presenter = route.Presenter?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) ?? "global::FUI.Presentation.EmptyPresenter";
-            var contextName = $"{vm}.{route.ViewModel.Name}_{route.OwnViewName}_BindingContext";
+            var contextName = $"{vm}.{Utility.GetContextClassName(route.ViewModel.Name, route.OwnViewName)}";
             var settings = BuildSettings(route, defaultByModel);
             return $@"
     public static global::FUI.Navigation.Route<{vm}> {route.PropertyName} {{ get; }} =
@@ -219,9 +220,13 @@ namespace FUI.Generators
                 ? "null"
                 : "new FUI.Navigation.RouteDependency[] { " + string.Join(", ", route.Dependencies.Select(dependency =>
                 {
-                    var target = defaultByModel[dependency.viewModel];
+                    var routeExpression = defaultByModel.TryGetValue(dependency.viewModel, out var target)
+                        ? target.PropertyName
+                        : TryResolveExternalRouteExpression(dependency.viewModel, out var externalExpression)
+                            ? externalExpression
+                            : throw new InvalidOperationException($"Missing route expression for dependency {dependency.viewModel}");
                     var timing = dependency.requiredBefore ? "RequiredBefore" : "AttachedAfter";
-                    return $"new FUI.Navigation.RouteDependency(FUI.Navigation.DependencyTiming.{timing}, static () => {target.PropertyName})";
+                    return $"new FUI.Navigation.RouteDependency(FUI.Navigation.DependencyTiming.{timing}, static () => {routeExpression})";
                 })) + " }";
 
             return $@"new FUI.Navigation.RoutePolicy(
@@ -247,7 +252,8 @@ namespace FUI.Generators
             {
                 foreach (var dependency in route.Dependencies)
                 {
-                    if (defaultByModel.ContainsKey(dependency.viewModel))
+                    if (defaultByModel.ContainsKey(dependency.viewModel)
+                        || TryResolveExternalRouteExpression(dependency.viewModel, out _))
                     {
                         continue;
                     }
@@ -300,7 +306,12 @@ namespace FUI.Generators
             path.Add(route);
             foreach (var dependency in route.Dependencies)
             {
-                if (FindCycle(defaultByModel[dependency.viewModel], defaultByModel, visiting, visited, path, out cycle))
+                if (!defaultByModel.TryGetValue(dependency.viewModel, out var nextRoute))
+                {
+                    continue;
+                }
+
+                if (FindCycle(nextRoute, defaultByModel, visiting, visited, path, out cycle))
                 {
                     return true;
                 }
@@ -356,23 +367,115 @@ namespace FUI.Generators
             }
         }
 
-        static INamedTypeSymbol[] SelectPresenters(INamedTypeSymbol viewModel, INamedTypeSymbol[] allTypes)
+        static INamedTypeSymbol[] SelectPresenters(
+            INamedTypeSymbol viewModel,
+            INamedTypeSymbol[] localTypes,
+            INamedTypeSymbol[] externalTypes)
         {
-            var attributed = allTypes.Where(type => type.GetAttributes().Any(attribute =>
+            var local = SelectMatchingPresenters(viewModel, localTypes);
+            if (local.Length > 0)
+            {
+                return local;
+            }
+
+            var external = SelectMatchingPresenters(viewModel, externalTypes);
+            return external.Length == 0 ? new INamedTypeSymbol[] { null } : external;
+        }
+
+        static INamedTypeSymbol[] SelectMatchingPresenters(INamedTypeSymbol viewModel, INamedTypeSymbol[] candidatesSource)
+        {
+            if (candidatesSource == null || candidatesSource.Length == 0)
+            {
+                return Array.Empty<INamedTypeSymbol>();
+            }
+
+            var attributed = candidatesSource.Where(type => type.GetAttributes().Any(attribute =>
                     attribute.AttributeClass?.ToDisplayString() == PresenterAttributeName
                     && attribute.ConstructorArguments.Length > 0
                     && SymbolEqualityComparer.Default.Equals(attribute.ConstructorArguments[0].Value as ITypeSymbol, viewModel)))
                 .OrderBy(type => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), StringComparer.Ordinal);
 
-            var candidates = allTypes.Where(type => !type.IsAbstract && type.AllInterfaces.Any(@interface =>
+            var candidates = candidatesSource.Where(type => !type.IsAbstract && type.AllInterfaces.Any(@interface =>
                 @interface.OriginalDefinition.ToDisplayString() == "FUI.Presentation.IPresenter<TObservableObject>"
                 && @interface.TypeArguments.Length == 1
                 && SymbolEqualityComparer.Default.Equals(@interface.TypeArguments[0], viewModel)));
-            var presenters = attributed
+            return attributed
                 .Concat(candidates.OrderBy(type => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), StringComparer.Ordinal))
                 .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default)
                 .ToArray();
-            return presenters.Length == 0 ? new INamedTypeSymbol[] { null } : presenters;
+        }
+
+        static INamedTypeSymbol[] GetReferencedFuiTypes(Compilation compilation)
+        {
+            var types = new List<INamedTypeSymbol>();
+            foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+            {
+                var assemblyName = assembly.Name ?? string.Empty;
+                if (assemblyName.StartsWith("System.", StringComparison.Ordinal)
+                    || assemblyName == "System"
+                    || assemblyName == "mscorlib"
+                    || assemblyName == "netstandard"
+                    || assemblyName.StartsWith("Microsoft.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var referencesCore = assemblyName == "FUI.Core"
+                    || assembly.Modules.Any(module =>
+                        module.ReferencedAssemblySymbols.Any(reference => reference.Name == "FUI.Core"));
+                if (!referencesCore)
+                {
+                    continue;
+                }
+
+                types.AddRange(GetAllTypes(assembly.GlobalNamespace));
+            }
+            return types.ToArray();
+        }
+
+        static bool TryResolveExternalRouteExpression(INamedTypeSymbol viewModel, out string expression)
+        {
+            expression = null;
+            var assembly = viewModel?.ContainingAssembly;
+            if (assembly == null)
+            {
+                return false;
+            }
+
+            var moduleAttribute = assembly.GetAttributes().FirstOrDefault(attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "FUI.Binding.ViewModuleAttribute");
+            var moduleNamespace = moduleAttribute?.ConstructorArguments.Length > 0
+                ? moduleAttribute.ConstructorArguments[0].Value as string
+                : null;
+            if (string.IsNullOrWhiteSpace(moduleNamespace))
+            {
+                moduleNamespace = $"{assembly.Name}.UI";
+            }
+
+            var routesType = assembly.GetTypeByMetadataName($"{moduleNamespace}.Routes");
+            if (routesType == null)
+            {
+                return false;
+            }
+
+            foreach (var member in routesType.GetMembers().OfType<IPropertySymbol>())
+            {
+                if (!member.IsStatic || member.DeclaredAccessibility != Accessibility.Public)
+                {
+                    continue;
+                }
+
+                if (member.Type is INamedTypeSymbol routeType
+                    && routeType.Name == "Route"
+                    && routeType.TypeArguments.Length == 1
+                    && SymbolEqualityComparer.Default.Equals(routeType.TypeArguments[0], viewModel))
+                {
+                    expression = $"global::{moduleNamespace}.Routes.{member.Name}";
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         static bool TryGetEffectiveView(INamedTypeSymbol model, out string viewName, out string assetKey, out string ownViewName)
@@ -461,11 +564,12 @@ namespace FUI.Generators
             {
                 -30000 => "FUI.Navigation.Layer.Background",
                 -20000 => "FUI.Navigation.Layer.Scene",
+                0 => "FUI.Navigation.Layer.Panel",
                 8000 => "FUI.Navigation.Layer.Popup",
                 16000 => "FUI.Navigation.Layer.Tips",
                 24000 => "FUI.Navigation.Layer.Overlay",
                 30000 => "FUI.Navigation.Layer.Top",
-                _ => "FUI.Navigation.Layer.Panel",
+                _ => $"(FUI.Navigation.Layer)({value})",
             };
         }
 

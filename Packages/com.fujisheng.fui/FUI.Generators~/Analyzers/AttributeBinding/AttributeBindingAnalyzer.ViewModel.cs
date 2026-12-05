@@ -1,4 +1,5 @@
 ﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -27,11 +28,11 @@ namespace FUI.Analyzer.AttributeBinding
             "Target object '{0}' not 'FUI.Binding.ObservableObject'.");
 
         /// <summary>
-        /// 绑定的对象参数数量不是1
+        /// 绑定的对象参数数量不是1或2
         /// </summary>
         static readonly DiagnosticDescriptor BindingObjectArgsCountNotOneRule = Utility.CreateAttributeBindingRule(
             RuleIds.BindingObjectArgsCountNotOneRuleId,
-            "ViewContract attribute args count must be 1, but got {0}.");
+            "ViewContract attribute args count must be 1 or 2, but got {0}.");
 
         /// <summary>
         /// 绑定对象规则
@@ -57,18 +58,35 @@ namespace FUI.Analyzer.AttributeBinding
                 {
                     AnalyzeClassAttribute(context, classDeclaration, attribute);
                 }
+            }
 
-                // 规则：如果类型是可观察对象，则必须声明为 partial
-                var typeSymbol = context.SemanticModel.GetDeclaredSymbol(classDeclaration) as ITypeSymbol;
-                if (typeSymbol != null && typeSymbol.IsObservableObject())
-                {
-                    var isPartial = classDeclaration.Modifiers.Any(m => m.Text == "partial");
-                    if (!isPartial)
-                    {
-                        var diagnostic = Diagnostic.Create(ObservableObjectMustBePartialRule, classDeclaration.Identifier.GetLocation(), typeSymbol.ToString());
-                        context.ReportDiagnostic(diagnostic);
-                    }
-                }
+            // 规则：使用 FUI 绑定特性的可观察对象必须声明为 partial，每个类声明最多报告一次。
+            var typeSymbol = context.SemanticModel.GetDeclaredSymbol(classDeclaration) as INamedTypeSymbol;
+            if (typeSymbol == null || !typeSymbol.IsObservableObject())
+            {
+                return;
+            }
+
+            var fullName = typeSymbol.ToDisplayString();
+            if (fullName == "FUI.Binding.ObservableObject"
+                || fullName == "FUI.Presentation.ViewModel"
+                || fullName == "FUI.Presentation.EmptyViewModel")
+            {
+                return;
+            }
+
+            if (!classDeclaration.IsObservableObject())
+            {
+                return;
+            }
+
+            if (!classDeclaration.Modifiers.Any(m => m.IsKind(SyntaxKind.PartialKeyword)))
+            {
+                var diagnostic = Diagnostic.Create(
+                    ObservableObjectMustBePartialRule,
+                    classDeclaration.Identifier.GetLocation(),
+                    fullName);
+                context.ReportDiagnostic(diagnostic);
             }
         }
 
@@ -92,7 +110,7 @@ namespace FUI.Analyzer.AttributeBinding
             }
 
             var argsCount = attribute.ArgumentList?.Arguments.Count ?? 0;
-            if(argsCount != 1)
+            if (argsCount < 1 || argsCount > 2)
             {
                 var diagnostic = Diagnostic.Create(BindingObjectArgsCountNotOneRule, attribute.GetLocation(), argsCount);
                 context.ReportDiagnostic(diagnostic);

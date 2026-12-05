@@ -10,7 +10,9 @@ https://github.com/fujisheng/FUI.git?path=/Packages/com.fujisheng.fui.urui#main
 
 FUI.Rendering.URUI 将后端无关的FUI契约接到URUI，不包含业务资源路径、页面名分支或游戏模型。后端在开发/启动时选择；VM、Presenter、路由和游戏服务无需更改。
 
-`FUI.Rendering.URUI.ViewCatalog` 以 ViewModel 类型索引不可变的 `ViewDefinition`。普通绑定使用 HTML 节点的 `id`，大小写与 `Bind`、`Command` 的名字一致。按钮、图片、文本、文字输入、范围输入和复选框按节点类型提供默认能力。每个条目有自己的绑定作用域，可以复用模板中的 ID。游戏组件可以用显式适配器声明额外能力。
+`FUI.Rendering.URUI.ViewCatalog` 以 ViewModel 类型索引不可变的 `ViewDefinition`。普通绑定使用 HTML 节点的 `id`，大小写与 `Bind`、`Command` 的名字一致。按钮、图片、文本、文字输入、范围输入、下拉选择框（`<select>` 对应 `DropdownElement`）和复选框按节点类型提供默认能力，完整对齐 `FUI.Core` 的 20 个聚合 Element 契约与 8 项 `IView` 能力。每个条目有自己的绑定作用域，可以复用模板中的 ID。游戏组件可以用显式适配器声明额外能力。
+
+`ViewProvider` 实现 `IRoutedViewProvider`，并可通过 `NavigatorBuilder.UseUrui(...)` 零样板装配到统一 `Navigator` 中，与 UGUI 页面按路由并行运行且共享完全一致的 ViewModel、Presenter、Route、RedDot（`FUI.RedDot.URUI`）及 Transition 契约。
 
 ```html
 <label for="Slider_Music">音乐音量</label>
@@ -24,7 +26,7 @@ FUI.Rendering.URUI 将后端无关的FUI契约接到URUI，不包含业务资源
 
 HTML/CSS拥有静态节点、布局、皮肤和动画；列表克隆预声明模板，运行时只更新数据、类型化数值、class及必要几何。通用滚动/逐项入场/路径属于URUI；Effect独立可选；项目负责英雄视频、品质规则、音效选择等业务表现。
 
-正式页面由 `IViewAssets.LoadCompiled` 提供 `CompiledDocumentAsset`，预加载租约持有同一资产。Editor 编译页面、CSS、模板和简单选择器索引。列表接收编译资源的规范 URI，或同一文档中的 `<template>` 节点。列表模板包含一个元素根，`ul` 和 `ol` 直接克隆 `li`。业务用 `IListView.ItemsSource` 提供数据，用 `IScrollableListView.ScrollRequest` 请求定位。
+正式页面由 `IViewAssets.LoadCompiled` 提供 `CompiledDocumentAsset`，预加载租约持有同一资产。Editor 编译页面、CSS、模板和简单选择器索引。列表接收编译资源的规范 URI，或同一文档中的 `<template>` 节点。列表模板包含一个元素根，`ul` 和 `ol` 直接克隆 `li`。业务用 `IListView.ItemsSource` 提供数据，用 `IListView.ScrollRequest` 请求定位。
 
 ```html
 <ul id="RewardList"></ul>

@@ -1,7 +1,7 @@
 {
   "name": "FUI.RedDot",
   "rootNamespace": "FUI.RedDot",
-  "references": [],
+  "references": ["FUI.Core"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

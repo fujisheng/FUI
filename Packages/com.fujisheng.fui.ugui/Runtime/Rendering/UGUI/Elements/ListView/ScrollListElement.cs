@@ -10,7 +10,7 @@ namespace FUI.Rendering.UGUI.Elements
     [DisallowMultipleComponent]
     [RequireComponent(typeof(ScrollRect))]
     [AddComponentMenu("FUI/Elements/Scroll List")]
-    public class ScrollListElement : RecyclingListElement, IScrollPositionElement, IScrollableListView
+    public class ScrollListElement : RecyclingListElement, IScrollViewElement
     {
         bool isUpdatingScrollState;
         bool arranging;
@@ -31,6 +31,7 @@ namespace FUI.Rendering.UGUI.Elements
         ItemScrollRequest? pendingScroll;
         ListScrollAnchor? dataAnchor;
         float dataAnchorScrollOffset;
+        BindableProperty<ItemScrollRequest?> scrollRequest;
         protected ScrollRect scrollRect;
 
         /// <summary>ScrollRect 的归一化位置。</summary>
@@ -52,14 +53,18 @@ namespace FUI.Rendering.UGUI.Elements
 
         /// <summary>真实 ScrollRect 输入产生的位置变更事件。</summary>
         public Command<Vector2> OnValueChanged { get; private set; }
-        public BindableProperty<ItemScrollRequest?> ScrollRequest { get; private set; }
+
+        /// <summary>用户交互滚动触发的中性归一化位置命令。</summary>
+        public Command<ScrollPoint> ScrollChanged { get; private set; }
+
+        public override BindableProperty<ItemScrollRequest?> ScrollRequest => scrollRequest;
 
         protected override void OnInitialize()
         {
             scrollRect = GetComponent<ScrollRect>();
             base.OnInitialize();
             ConfigureLayout();
-            ScrollRequest = CreateProperty<ItemScrollRequest?>(null, (_, next) =>
+            scrollRequest = CreateProperty<ItemScrollRequest?>(null, (_, next) =>
             {
                 pendingScroll = next;
                 RefreshWindow(false);
@@ -77,8 +82,10 @@ namespace FUI.Rendering.UGUI.Elements
             Horizontal = CreateProperty(scrollRect.horizontal, (oldValue, newValue) => scrollRect.horizontal = newValue);
             Vertical = CreateProperty(scrollRect.vertical, (oldValue, newValue) => scrollRect.vertical = newValue);
             OnValueChanged = Track(new Command<Vector2>());
+            ScrollChanged = Track(new Command<ScrollPoint>());
             scrollRect.onValueChanged.AddListener(OnScrollRectValueChanged);
             TrackCleanup(() => scrollRect?.onValueChanged.RemoveListener(OnScrollRectValueChanged));
+            TrackCleanup(() => scrollRequest = null);
         }
 
         void ConfigureLayout()
@@ -467,6 +474,7 @@ namespace FUI.Rendering.UGUI.Elements
                 RefreshWindow(false);
                 OnScrollStateChanged();
                 OnValueChanged.Invoke(value);
+                ScrollChanged.Invoke(NormalizedScroll.Value);
             }
             finally
             {

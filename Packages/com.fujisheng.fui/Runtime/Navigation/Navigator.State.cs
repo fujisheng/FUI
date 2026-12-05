@@ -244,7 +244,7 @@ namespace FUI.Navigation
             activeOrder.Remove(instance.Handle);
             history.Remove(instance.Handle);
             instance.State = ViewState.Cached;
-            terminalStates[instance.Handle] = ViewState.Cached;
+            RecordTerminalState(instance.Handle, ViewState.Cached);
             cache.Add(new CachedEntry
             {
                 Route = instance.Route,
@@ -344,11 +344,16 @@ namespace FUI.Navigation
         void OpenDependenciesSync(
             Route parent,
             DependencyTiming timing,
-            ViewHandle owner,
+            NavigationEntry parentEntry,
             HashSet<Route> routePath,
             List<ViewHandle> opened,
             OpenRequest request = null)
         {
+            var owner = parentEntry.Handle.IsValid ? parentEntry.Handle : ViewHandle.Invalid;
+            var origin = timing == DependencyTiming.RequiredBefore
+                ? OpenOrigin.RequiredDependency
+                : OpenOrigin.AttachedDependency;
+
             foreach (var dependency in parent.Descriptor.Settings.Dependencies)
             {
                 if (dependency.Timing != timing)
@@ -356,14 +361,35 @@ namespace FUI.Navigation
                     continue;
                 }
 
-                var dependencyOwner = owner.IsValid ? owner : ViewHandle.Invalid;
-                var origin = timing == DependencyTiming.RequiredBefore
-                    ? OpenOrigin.RequiredDependency
-                    : OpenOrigin.AttachedDependency;
-                var dependencyRoute = dependency.Route;
-
-                var handle = OpenSync(dependencyRoute, null, null, OpenOptions.Push, origin, dependencyOwner, routePath, request);
+                var handle = OpenSync(dependency.Route, null, null, OpenOptions.Push, origin, owner, routePath, request);
                 opened.Add(handle);
+                parentEntry.Dependencies.Add(handle);
+            }
+        }
+
+        async ValueTask OpenDependenciesAsync(
+            Route parent,
+            DependencyTiming timing,
+            NavigationEntry parentEntry,
+            HashSet<Route> routePath,
+            List<ViewHandle> opened,
+            OpenRequest request)
+        {
+            var owner = parentEntry.Handle.IsValid ? parentEntry.Handle : ViewHandle.Invalid;
+            var origin = timing == DependencyTiming.RequiredBefore
+                ? OpenOrigin.RequiredDependency
+                : OpenOrigin.AttachedDependency;
+
+            foreach (var dependency in parent.Descriptor.Settings.Dependencies)
+            {
+                if (dependency.Timing != timing)
+                {
+                    continue;
+                }
+
+                var handle = await OpenAsyncCore(dependency.Route, null, null, OpenOptions.Push, origin, owner, routePath, request);
+                opened.Add(handle);
+                parentEntry.Dependencies.Add(handle);
             }
         }
 
@@ -469,20 +495,48 @@ namespace FUI.Navigation
             }
         }
 
-        static void StopTransition(ITransitionProvider provider, IView view)
+        static void StopActiveTransition(NavigationEntry instance)
         {
-            var transition = provider?.Get(view);
+            if (instance == null)
+            {
+                return;
+            }
+
+            var transition = instance.ActiveTransition;
+            instance.ActiveTransition = null;
             if (transition?.IsPlaying == true)
             {
                 transition.Stop();
             }
         }
 
+        void RecordTerminalState(ViewHandle handle, ViewState state)
+        {
+            // GetState 对未知 Handle 已返回 Destroyed，只需为 Cached/Failed 维护有界终态记录。
+            if (state == ViewState.Destroyed)
+            {
+                terminalStates.Remove(handle);
+                return;
+            }
+
+            if (!terminalStates.ContainsKey(handle))
+            {
+                while (terminalStateOrder.Count >= MaxTerminalStates)
+                {
+                    var oldest = terminalStateOrder.Dequeue();
+                    terminalStates.Remove(oldest);
+                }
+                terminalStateOrder.Enqueue(handle);
+            }
+            terminalStates[handle] = state;
+        }
+
         static ITransition GetCloseTransition(NavigationEntry instance)
         {
             try
             {
-                return instance.Route.Descriptor.Settings.ExitTransitionProvider?.Get(instance.Instance.View);
+                return instance.Route.Descriptor.Settings.ExitTransitionProvider?.Get(instance.Instance.View)
+                    ?? (instance.Instance.View as IViewTransitionSource)?.ExitTransition;
             }
             catch (Exception exception)
             {

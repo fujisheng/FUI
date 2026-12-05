@@ -23,7 +23,7 @@ namespace FUI.Rendering.UGUI.Elements
         /// </summary>
         public Command<float> OnValueChanged { get; private set; }
 
-        Command<float> IFloatValueElement.ValueChanged => OnValueChanged;
+        Command<float> ISliderElement.ValueChanged => OnValueChanged;
 
         /// <summary>允许的最小值。</summary>
         public BindableProperty<float> MinValue { get; private set; }

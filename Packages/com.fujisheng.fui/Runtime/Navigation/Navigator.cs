@@ -49,6 +49,7 @@ namespace FUI.Navigation
             // Owners 保存依赖该实例的父 Handle；Dependencies 保存该实例持有的子 Handle。
             public readonly HashSet<ViewHandle> Owners = new HashSet<ViewHandle>();
             public readonly HashSet<ViewHandle> Dependencies = new HashSet<ViewHandle>();
+            public ITransition ActiveTransition;
         }
 
         /// <summary>
@@ -63,18 +64,25 @@ namespace FUI.Navigation
             public long LastUse;
         }
 
-        // entries 只保存当前可操作实例；terminalStates 为旧 Handle 保留不可逆终态。
+        const int MaxTerminalStates = 4096;
+
+        // entries 只保存当前可操作实例；terminalStates 为 Cached/Failed Handle 保留有界终态。
         readonly Dictionary<ViewHandle, NavigationEntry> entries = new Dictionary<ViewHandle, NavigationEntry>();
         readonly Dictionary<ViewHandle, ViewState> terminalStates = new Dictionary<ViewHandle, ViewState>();
+        readonly Queue<ViewHandle> terminalStateOrder = new Queue<ViewHandle>();
         // activeOrder 只描述视觉顺序，history 只描述显式导航，两者不能互相替代。
         readonly List<ViewHandle> activeOrder = new List<ViewHandle>();
         readonly List<ViewHandle> history = new List<ViewHandle>();
         readonly List<CachedEntry> cache = new List<CachedEntry>();
+        readonly List<CachedEntry> expiredCacheBuffer = new List<CachedEntry>();
+        readonly List<ViewHandle> closeBatchBuffer = new List<ViewHandle>();
+        readonly HashSet<ViewHandle> closeBatchSet = new HashSet<ViewHandle>();
         readonly Dictionary<Route, IPreloadLease> preloads = new Dictionary<Route, IPreloadLease>();
         readonly HashSet<PreloadOperation> pendingPreloadOperations = new HashSet<PreloadOperation>();
 
         IViewProvider viewProvider;
         IMainThreadDispatcher executionContext;
+        Func<ValueTask> switchToMainThreadNoCancel;
         IInputGate inputGate;
         ViewHandle focusedHandle;
         long nextHandle;
@@ -110,6 +118,7 @@ namespace FUI.Navigation
 
             executionContext ??= new UnityMainThreadDispatcher();
             executionContext.AssertMainThread();
+            switchToMainThreadNoCancel = () => executionContext.SwitchToMainThreadAsync(CancellationToken.None);
             initialized = true;
         }
 

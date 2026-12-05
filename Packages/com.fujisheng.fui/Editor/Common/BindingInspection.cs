@@ -159,10 +159,7 @@ namespace FUI.Editor
 
         static Type ResolveType(string name)
         {
-            if (string.IsNullOrEmpty(name)) { return null; }
-            var candidates = AppDomain.CurrentDomain.GetAssemblies()
-                .Select(assembly => assembly.GetType(name, false)).Where(type => type != null).Distinct().ToArray();
-            return candidates.Length == 1 ? candidates[0] : null;
+            return TypeExtensions.ResolveTypeByDisplayName(name);
         }
 
         internal static ViewBindingReport InspectContext(IView view, Type contextType, Func<Type, string, BindingManifest> resolve)

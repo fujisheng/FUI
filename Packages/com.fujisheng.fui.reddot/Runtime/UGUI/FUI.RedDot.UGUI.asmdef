@@ -3,6 +3,7 @@
   "rootNamespace": "FUI.RedDot.UGUI",
   "references": [
     "FUI.RedDot",
+    "FUI.RedDot.Unity",
     "FUI.Core",
     "FUI.Rendering.UGUI",
     "Unity.ugui",
@@ -14,7 +15,13 @@
   "overrideReferences": false,
   "precompiledReferences": [],
   "autoReferenced": true,
-  "defineConstraints": [],
-  "versionDefines": [],
+  "defineConstraints": ["FUI_UGUI"],
+  "versionDefines": [
+    {
+      "name": "com.fujisheng.fui.ugui",
+      "expression": "",
+      "define": "FUI_UGUI"
+    }
+  ],
   "noEngineReferences": false
 }

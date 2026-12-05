@@ -91,6 +91,8 @@ namespace FUI.Rendering.URUI
         {
             get;
         }
+        /// <summary>固定槽位列表不支持滚动定位，返回 null。</summary>
+        public BindableProperty<ItemScrollRequest?> ScrollRequest => null;
         /// <summary>
         /// 响应列表新增。
         /// </summary>

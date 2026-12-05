@@ -24,11 +24,19 @@ View view = View.Create(assetLoader, "UI/SettingsView", "SettingsView");
 view.GetElement<TextElement>("Title").Text.Value = viewModel.Title;
 ```
 
-The generated binding and the ViewModel come from `com.fujisheng.fui`. Commands are exposed as `Command` properties on the Elements, for example `ButtonElement.OnClick`.
+The generated binding and the ViewModel come from `com.fujisheng.fui`. Commands are exposed as `Command` properties on the Elements, for example `IButtonElement.Click` (or shorthand `[Command("Close")]`).
+
+For standard `Resources`-backed hosting or dual-backend setups, use the built-in `ViewProvider` (`IRoutedViewProvider`), `ResourcesAssetScope`, and `NavigatorBuilder` extensions (`UseUgui`, `UseUguiResources`):
+
+```csharp
+var navigator = new NavigatorBuilder()
+    .UseUguiResources(pathPrefix: "UI")
+    .Build();
+```
 
 ## Choosing a rendering backend
 
-Use either `FUI UGUI` or `FUI URUI` for a view layer. Both packages implement the renderer-neutral contracts from `com.fujisheng.fui`; each provides its own runtime assembly and Element types. Do not mix Element types from different backends in one view hierarchy.
+`FUI UGUI` and `FUI URUI` both implement the 20 consolidated Element contracts and all 8 `IView` capabilities (`IView`, `IViewPreparation`, `IViewUpdate`, `IViewInputFocus`, `IViewInputScope`, `IViewContentLifecycle`, `IExternalValueSynchronizationHost`, `IViewTransitionSource`). Mount both via `NavigatorBuilder` / `CompositeViewProvider` to run UGUI and URUI routes side by side inside a single `Navigator`, while keeping each individual view hierarchy on one backend.
 
 ## Limitations
 

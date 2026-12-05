@@ -11,7 +11,7 @@ namespace FUI.Rendering.UGUI.Elements
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Scrollbar))]
     [AddComponentMenu("FUI/Elements/Scrollbar")]
-    public class ScrollbarElement : SelectableElement<Scrollbar>, IScrollbarElement
+    public class ScrollbarElement : SelectableElement<Scrollbar>
     {
         /// <summary>
         /// 值
@@ -31,8 +31,6 @@ namespace FUI.Rendering.UGUI.Elements
 
         /// <summary>滚动条方向。</summary>
         public BindableProperty<Scrollbar.Direction> Direction { get; private set; }
-
-        Command<float> IFloatValueElement.ValueChanged => OnValueChanged;
 
         protected override void OnInitialize()
         {

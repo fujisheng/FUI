@@ -1,0 +1,26 @@
+{
+  "name": "FUI.RedDot.URUI",
+  "rootNamespace": "FUI.RedDot.URUI",
+  "references": [
+    "FUI.RedDot",
+    "FUI.RedDot.Unity",
+    "FUI.Core",
+    "FUI.Rendering.URUI",
+    "URUI.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": ["FUI_URUI"],
+  "versionDefines": [
+    {
+      "name": "com.fujisheng.fui.urui",
+      "expression": "",
+      "define": "FUI_URUI"
+    }
+  ],
+  "noEngineReferences": false
+}

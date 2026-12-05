@@ -162,6 +162,9 @@ namespace FUI.Rendering.URUI
         {
             get;
         }
+        /// <summary>材质或预设源键，供子类（如主题 Preset 映射）覆写扩展。</summary>
+        public virtual BindableProperty<string> MaterialSource => materialSource ??= new BindableProperty<string>(null);
+        BindableProperty<string> materialSource;
         BindableProperty<bool> preserveAspect;
         BindableProperty<bool> fillCenter;
         BindableProperty<bool> fillClockwise;
@@ -248,6 +251,7 @@ namespace FUI.Rendering.URUI
         {
             image.Document.LayoutUpdated -= ReadAuthoredProperties;
             SpriteSource?.Dispose();
+            materialSource?.Dispose();
             preserveAspect?.Dispose();
             fillCenter?.Dispose();
             fillOrigin?.Dispose();

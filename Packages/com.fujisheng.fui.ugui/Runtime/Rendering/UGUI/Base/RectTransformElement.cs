@@ -7,7 +7,7 @@ namespace FUI.Rendering.UGUI
     /// <summary>
     /// 为具有 RectTransform 的 UGUI 对象公开布局和锚点绑定属性。
     /// </summary>
-    public class RectTransformElement : Element, IVisibilityElement, IAnchoredPositionElement, ILocalPositionElement, ILocalScaleElement, ISizeElement
+    public class RectTransformElement : Element
     {
         /// <summary>
         /// RectTransform
@@ -18,45 +18,49 @@ namespace FUI.Rendering.UGUI
         /// <summary>
         /// rectTransform.anchorMin
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector2> AnchorMin { get; private set; }
 
         /// <summary>
         /// rectTransform.anchorMax
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector2> AnchorMax { get; private set; }
 
         /// <summary>
         /// rectTransform.anchoredPosition
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector2> AnchoredPosition { get; private set; }
-        public BindableProperty<ScrollPoint> AnchoredPositionValue { get; private set; }
-        public BindableProperty<SpatialValue> LocalPositionValue { get; private set; }
-        public BindableProperty<ScrollPoint> SizeValue { get; private set; }
-        public BindableProperty<SpatialValue> LocalScaleValue { get; private set; }
 
         /// <summary>
         /// rectTransform.anchoredPosition3D
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector3> AnchoredPosition3D { get; private set; }
 
         /// <summary>
         /// rectTransform.sizeDelta
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector2> SizeDelta { get; private set; }
 
         /// <summary>
         /// rectTransform.pivot
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector2> Pivot { get; private set; }
 
         /// <summary>
         /// rectTransform.offsetMin
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector2> OffsetMin { get; private set; }
 
         /// <summary>
         /// rectTransform.offsetMax
         /// </summary>
+        [ExternalValue]
         public BindableProperty<Vector2> OffsetMax { get; private set; }
 
         #endregion
@@ -81,12 +85,6 @@ namespace FUI.Rendering.UGUI
                 AnchoredPositionValue.Value = new ScrollPoint(newValue.x, newValue.y);
             AnchoredPosition.OnValueChanged += anchoredChanged;
             TrackCleanup(() => AnchoredPosition.OnValueChanged -= anchoredChanged);
-            LocalPositionValue = CreateProperty(
-                new SpatialValue(transform.localPosition.x, transform.localPosition.y, transform.localPosition.z),
-                (oldValue, newValue) => transform.localPosition = new Vector3(newValue.x, newValue.y, newValue.z));
-            LocalScaleValue = CreateProperty(
-                new SpatialValue(transform.localScale.x, transform.localScale.y, transform.localScale.z),
-                (oldValue, newValue) => transform.localScale = new Vector3(newValue.x, newValue.y, newValue.z));
             AnchoredPosition3D = CreateProperty(RectTransform.anchoredPosition3D, (oldValue, newValue) => RectTransform.anchoredPosition3D = newValue);
             SizeDelta = CreateProperty(RectTransform.sizeDelta, (oldValue, newValue) => RectTransform.sizeDelta = newValue);
             SizeValue = CreateProperty(new ScrollPoint(SizeDelta.Value.x, SizeDelta.Value.y),
@@ -111,8 +109,6 @@ namespace FUI.Rendering.UGUI
             Pivot.SetValue(RectTransform.pivot);
             OffsetMin.SetValue(RectTransform.offsetMin);
             OffsetMax.SetValue(RectTransform.offsetMax);
-            LocalPositionValue.SetValue(new SpatialValue(transform.localPosition.x, transform.localPosition.y, transform.localPosition.z));
-            LocalScaleValue.SetValue(new SpatialValue(transform.localScale.x, transform.localScale.y, transform.localScale.z));
         }
     }
 

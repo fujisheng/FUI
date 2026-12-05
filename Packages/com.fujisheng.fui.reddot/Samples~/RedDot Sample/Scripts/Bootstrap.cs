@@ -1,5 +1,5 @@
 using FUI.Navigation;
-using FUI.RedDot.UGUI;
+using FUI.RedDot;
 using UnityEngine;
 
 namespace FUI.Samples.RedDot

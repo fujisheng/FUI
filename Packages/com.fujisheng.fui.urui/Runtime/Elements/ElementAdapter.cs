@@ -9,7 +9,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 基础适配器：名字、可见性、可交互与着色。
     /// </summary>
-    public partial class ElementAdapter : IElement, IVisibilityElement, IInteractableElement, IColorElement, ISizeElement, ILocalPositionElement, ILocalScaleElement, IDisposable
+    public partial class ElementAdapter : IElement, ITransformElement, IGraphicElement, ISelectableElement, IDisposable
     {
         readonly string name;
         global::URUI.Elements.Element element;

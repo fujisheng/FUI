@@ -15,11 +15,17 @@ namespace FUI.Editor.Installation
     /// </summary>
     internal class SetupWindow : EditorWindow
     {
-        const string dataPath = "./FUI";
-        const string settingPath = "Assets/Editor Default Resources/FUI/Settings/ILPostProcessingSettings.asset";
-
-        ILPostProcessingSettings setting;
+        AssemblyDefinitionAsset targetProject;
         OptionalPackageInstaller packageInstaller;
+
+        /// <summary>
+        /// 仅用于从 asmdef JSON 解析目标程序集名称的辅助数据结构。
+        /// </summary>
+        [System.Serializable]
+        class CustomScriptAssemblyData
+        {
+            public string name;
+        }
 
         [InitializeOnLoadMethod]
         static void Initialize()
@@ -37,7 +43,6 @@ namespace FUI.Editor.Installation
 
         void OnEnable()
         {
-            setting = LoadOrCreateSetting();
             packageInstaller = new OptionalPackageInstaller();
             packageInstaller.Changed += Repaint;
             EditorApplication.update += UpdatePackageInstaller;
@@ -61,28 +66,20 @@ namespace FUI.Editor.Installation
         {
             EditorGUILayout.BeginVertical();
             {
-                var targetProjectContent = new GUIContent("TargetProject", "[Required] target project assembly definition asset.");
-                setting.targetProject = (AssemblyDefinitionAsset)EditorGUILayout.ObjectField(targetProjectContent, setting.targetProject, typeof(AssemblyDefinitionAsset), false);
-                var outputContent = new GUIContent("Output", "[Required] target project dll output path, if there are no special reasons, please do not make any changes.");
-                setting.output = EditorGUILayout.TextField(outputContent, setting.output);
-                var generateTypeContent = new GUIContent("GenerateType", "[Required] binding context generate type.");
-                setting.generateType = (BindingContextGenerateType)EditorGUILayout.EnumFlagsField(generateTypeContent, setting.generateType);
-                var bindingInfoOutputPathContent = new GUIContent("BindingInfoOutputPath", "[Optional] binding info output path, will use it in view inspector.");
-                setting.bindingInfoOutputPath = EditorGUILayout.TextField(bindingInfoOutputPathContent, setting.bindingInfoOutputPath);
+                var targetProjectContent = new GUIContent("TargetProject", "Target assembly definition asset for installing FUI.Generators.dll.");
+                targetProject = (AssemblyDefinitionAsset)EditorGUILayout.ObjectField(targetProjectContent, targetProject, typeof(AssemblyDefinitionAsset), false);
 
-                if (GUILayout.Button("Save Settings"))
+                using (new EditorGUI.DisabledScope(targetProject == null))
                 {
-                    EditorUtility.SetDirty(setting);
-                    AssetDatabase.SaveAssets();
-                    UnityEngine.Debug.Log("Save FUI ILPostProcessing Settings Success");
+                    if (GUILayout.Button("Install Generator"))
+                    {
+                        InstallGeneratorToTargetProject();
+                    }
                 }
 
-                if (GUILayout.Button("Install Generator"))
-                {
-                    InstallGeneratorToTargetProject();
-                }
-
-                EditorGUILayout.HelpBox("The assembly-level ViewModule.PropertyMode selects the property mode. Mixed mode requires Unity's official Cecil package.", MessageType.Info);
+                EditorGUILayout.HelpBox(
+                    "Mixed-mode IL post-processing runs automatically via Unity.FUI.CodeGen during Unity compilation when com.unity.nuget.mono-cecil is installed.",
+                    MessageType.Info);
                 var cecilStatus = packageInstaller.GetStatus(OptionalPackageCatalog.Cecil);
                 using (new EditorGUI.DisabledScope(
                     packageInstaller.IsBusy || cecilStatus.State == OptionalPackageState.Installed))
@@ -176,24 +173,35 @@ namespace FUI.Editor.Installation
         }
 
         /// <summary>
-        /// 创建或者加载一个编译器设置
+        /// 从程序集定义资产读取目标程序集名称。
         /// </summary>
-        /// <returns></returns>
-        ILPostProcessingSettings LoadOrCreateSetting()
+        internal static string GetTargetProjectName(AssemblyDefinitionAsset target)
         {
-            var directory = Path.GetDirectoryName(settingPath);
-            TryCreateDirectory(directory);
-            var setting = AssetDatabase.LoadAssetAtPath<ILPostProcessingSettings>(settingPath);
-            if (setting == null)
+            if (target == null)
             {
-                setting = ScriptableObject.CreateInstance<ILPostProcessingSettings>();
-                setting.output = "./Library/ScriptAssemblies";
-                setting.bindingInfoOutputPath = $"{dataPath}/BindingInfo";
-                AssetDatabase.CreateAsset(setting, settingPath);
-
-                AssetDatabase.Refresh();
+                throw new System.ArgumentNullException(nameof(target));
             }
-            return setting;
+
+            var assemblyData = JsonUtility.FromJson<CustomScriptAssemblyData>(target.text);
+            if (assemblyData == null || string.IsNullOrWhiteSpace(assemblyData.name))
+            {
+                throw new System.InvalidOperationException("The selected assembly definition does not declare a valid assembly name.");
+            }
+
+            return assemblyData.name;
+        }
+
+        /// <summary>
+        /// 获取目标程序集定义资产在工程中的路径。
+        /// </summary>
+        internal static string GetTargetAssemblyDefinitionPath(AssemblyDefinitionAsset target)
+        {
+            if (target == null)
+            {
+                throw new System.ArgumentNullException(nameof(target));
+            }
+
+            return AssetDatabase.GetAssetPath(target);
         }
 
         /// <summary>
@@ -223,7 +231,7 @@ namespace FUI.Editor.Installation
                 }
 
                 //复制 DLL 到目标程序集定义文件夹
-                string asmdefPath = setting.GetTargetAssemblyDefinitionPath();
+                string asmdefPath = GetTargetAssemblyDefinitionPath(targetProject);
                 string targetDir = Path.GetDirectoryName(asmdefPath);
                 string dllTargetPath = Path.Combine(targetDir, dllName);
 

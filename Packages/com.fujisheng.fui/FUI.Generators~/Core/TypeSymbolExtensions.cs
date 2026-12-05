@@ -1,4 +1,5 @@
 ﻿using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 using System;
 using System.Collections.Generic;
@@ -11,8 +12,6 @@ namespace FUI.Generators
     /// </summary>
     internal static class TypeSymbolExtensions
     {
-        static Queue<ITypeSymbol> cache = new Queue<ITypeSymbol>();
-
         /// <summary>
         /// 判断一个类型是否继承自某个类型或者实现了某个接口
         /// </summary>
@@ -39,8 +38,7 @@ namespace FUI.Generators
                 return false;
             }
 
-            var openList = cache;
-            openList.Clear();
+            var openList = new Queue<ITypeSymbol>();
             openList.Enqueue(self);
 
             while (openList.Count > 0)
@@ -127,6 +125,16 @@ namespace FUI.Generators
         /// <returns></returns>
         internal static bool Matches(this ITypeSymbol self, ITypeSymbol other)
         {
+            if (self == null || other == null)
+            {
+                return false;
+            }
+
+            if (SymbolEqualityComparer.Default.Equals(self, other))
+            {
+                return true;
+            }
+
             switch (self.SpecialType)
             {
                 case SpecialType.System_Void:
@@ -138,7 +146,7 @@ namespace FUI.Generators
 
             if (other is IArrayTypeSymbol otherArray)
             {
-                return self is IArrayTypeSymbol array && Matches(array.ElementType, otherArray);
+                return self is IArrayTypeSymbol array && Matches(array.ElementType, otherArray.ElementType);
             }
 
             if (!(self is INamedTypeSymbol selfNamed) || !(other is INamedTypeSymbol otherNamed))
@@ -162,10 +170,34 @@ namespace FUI.Generators
                     }
                 }
 
-                return Matches(selfNamed.ConstructedFrom, otherNamed.ConstructedFrom);
+                return selfNamed.OriginalDefinition.MetadataName == otherNamed.OriginalDefinition.MetadataName
+                    && selfNamed.OriginalDefinition.ContainingNamespace?.ToDisplayString() == otherNamed.OriginalDefinition.ContainingNamespace?.ToDisplayString();
             }
 
             return selfNamed.MetadataName == other.MetadataName && selfNamed.ContainingNamespace?.ToDisplayString() == other.ContainingNamespace?.ToDisplayString();
+        }
+
+        /// <summary>
+        /// 判断源类型是否可通过继承、接口实现或编译器隐式转换到达目标类型（包括协变接口、数值提升与装箱）。
+        /// </summary>
+        internal static bool CanConvertTo(this Compilation compilation, ITypeSymbol source, ITypeSymbol target)
+        {
+            if (source == null || target == null)
+            {
+                return false;
+            }
+
+            if (SymbolEqualityComparer.Default.Equals(source, target) || source.Extends(target))
+            {
+                return true;
+            }
+
+            if (compilation is CSharpCompilation cs)
+            {
+                return cs.ClassifyConversion(source, target).IsImplicit;
+            }
+
+            return false;
         }
 
         /// <summary>

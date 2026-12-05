@@ -9,14 +9,13 @@ namespace FUI.Rendering.UGUI.Elements
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Image))]
     [AddComponentMenu("FUI/Elements/Progress")]
-    public sealed class ProgressElement : ComponentElement<Image>, IFloatValueElement
+    public sealed class ProgressElement : ComponentElement<Image>, IProgressElement
     {
         Vector2 authoredSize;
         Vector2 authoredPosition;
         bool initialized;
         bool applying;
         public BindableProperty<float> Value { get; private set; }
-        public Command<float> ValueChanged { get; private set; }
 
         protected override void OnInitialize()
         {
@@ -24,7 +23,6 @@ namespace FUI.Rendering.UGUI.Elements
             authoredSize = RectTransform.sizeDelta;
             authoredPosition = RectTransform.anchoredPosition;
             Value = Track(new BindableProperty<float>(1, (_, value) => Apply(), value => Mathf.Clamp01(value)));
-            ValueChanged = Track(new Command<float>());
             initialized = true;
             TrackCleanup(() =>
             {

@@ -1,5 +1,4 @@
 using FUI.RedDot;
-using FUI.RedDot.UGUI;
 using UnityEngine;
 
 namespace FUI.Samples.RedDot

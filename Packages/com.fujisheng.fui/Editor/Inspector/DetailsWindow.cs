@@ -26,7 +26,7 @@ namespace FUI.Editor.Inspection
 
             foreach(var content in contents)
             {
-                GUILayout.Box(content.ToString());
+                GUILayout.Box(content?.ToString() ?? "null");
             }
         }
     }

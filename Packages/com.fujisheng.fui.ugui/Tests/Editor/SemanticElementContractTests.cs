@@ -24,9 +24,9 @@ namespace FUI.Tests
                 var runtime = (IView)view;
                 runtime.Initialize();
 
-                var value = runtime.GetElement<IFloatValueElement>("Volume");
-                var flag = runtime.GetElement<IBoolValueElement>("Vibration");
-                var click = runtime.GetElement<IClickElement>("Close");
+                var value = runtime.GetElement<ISliderElement>("Volume");
+                var flag = runtime.GetElement<IToggleElement>("Vibration");
+                var click = runtime.GetElement<IButtonElement>("Close");
                 var text = runtime.GetElement<ITextElement>("Title");
                 Assert.That(value, Is.SameAs(slider));
                 Assert.That(flag, Is.SameAs(toggle));
@@ -34,7 +34,7 @@ namespace FUI.Tests
                 Assert.That(text, Is.SameAs(label));
                 Assert.That(value.Value, Is.SameAs(slider.Value));
                 Assert.That(value.ValueChanged, Is.SameAs(slider.OnValueChanged));
-                Assert.That(flag.Value, Is.SameAs(toggle.IsOn));
+                Assert.That(flag.IsOn, Is.SameAs(toggle.IsOn));
                 Assert.That(flag.ValueChanged, Is.SameAs(toggle.OnValueChanged));
                 Assert.That(click.Click, Is.SameAs(button.OnClick));
                 Assert.That(text.Text, Is.SameAs(label.Text));
@@ -54,7 +54,7 @@ namespace FUI.Tests
                 Assert.That(clicks, Is.EqualTo(1));
 
                 value.Value.Value = 0.25F;
-                flag.Value.Value = !flag.Value.Value;
+                flag.IsOn.Value = !flag.IsOn.Value;
                 text.Text.Value = "semantic text";
                 Assert.That(volumeInputs, Is.EqualTo(1));
                 Assert.That(flagInputs, Is.EqualTo(1));

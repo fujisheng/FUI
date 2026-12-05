@@ -11,12 +11,13 @@ namespace FUI.Rendering.UGUI.Elements
     [DisallowMultipleComponent]
     [RequireComponent(typeof(TMP_Dropdown))]
     [AddComponentMenu("FUI/Elements/Dropdown/TextMeshPro Dropdown")]
-    public class TMPDropdownElement : DropdownElement<TMP_Dropdown>, IMultiSelectDropdownElement
+    public class TMPDropdownElement : DropdownElement<TMP_Dropdown>
     {
-        /// <summary>
-        /// 是否允许多选；启用后 Value 使用 TMP_Dropdown 定义的位掩码语义。
-        /// </summary>
-        public BindableProperty<bool> MultiSelect { get; private set; }
+        /// <inheritdoc />
+        protected override BindableProperty<bool> CreateMultiSelectProperty()
+        {
+            return CreateProperty(Component.MultiSelect, (oldValue, newValue) => Component.MultiSelect = newValue);
+        }
 
         /// <inheritdoc />
         protected override int ValueValue => Component.value;
@@ -65,11 +66,5 @@ namespace FUI.Rendering.UGUI.Elements
 
         /// <inheritdoc />
         protected override void RemoveValueChangedListener(UnityAction<int> listener) => Component?.onValueChanged.RemoveListener(listener);
-
-        protected override void OnInitialize()
-        {
-            base.OnInitialize();
-            MultiSelect = CreateProperty(Component.MultiSelect, (oldValue, newValue) => Component.MultiSelect = newValue);
-        }
     }
 }

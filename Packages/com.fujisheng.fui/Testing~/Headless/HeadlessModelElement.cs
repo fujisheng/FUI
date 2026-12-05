@@ -5,15 +5,14 @@ using FUI.Rendering;
 namespace FUI.Testing
 {
     /// <summary>创建真实生成子Projection；只拥有子视图与投影，不拥有传入VM。</summary>
-    public sealed class HeadlessModelElement : HeadlessElement,IModelElement,IVisibilityElement
+    public sealed class HeadlessModelElement : HeadlessElement, IModelElement
     {
-        readonly Func<ObservableObject,HeadlessView> createView;
+        readonly Func<ObservableObject, HeadlessView> createView;
         ProjectionHandle<ObservableObject> projection;
-        bool ownerVisible=true;
-        public HeadlessModelElement(string name,Func<ObservableObject,HeadlessView> createView) : base(name)
-        { this.createView=createView ?? throw new ArgumentNullException(nameof(createView));ViewModel.OnValueChanged+=Rebind;Visible.OnValueChanged+=(previous,value)=>ApplyVisibility(); }
+        bool ownerVisible = true;
+        public HeadlessModelElement(string name, Func<ObservableObject, HeadlessView> createView) : base(name)
+        { this.createView = createView ?? throw new ArgumentNullException(nameof(createView)); ViewModel.OnValueChanged += Rebind; Visible.OnValueChanged += (previous, value) => ApplyVisibility(); }
         public BindableProperty<ObservableObject> ViewModel { get; } = new BindableProperty<ObservableObject>();
-        public BindableProperty<bool> Visible { get; } = new BindableProperty<bool>(true);
         public HeadlessView ChildView { get; private set; }
         void Rebind(ObservableObject oldValue,ObservableObject newValue)
         {
@@ -34,6 +33,6 @@ namespace FUI.Testing
         void ApplyVisibility()
         { if (ownerVisible && Visible.Value) { projection?.Activate(); }else { projection?.Deactivate(); } }
         internal override void SetInteractable(bool value) { if (ChildView!=null) { ChildView.Interactable=value; } }
-        protected override void OnDispose() { Visible.Dispose();ViewModel.Dispose();projection?.Dispose();projection=null;ChildView=null; }
+        protected override void OnDispose() { ViewModel.Dispose(); projection?.Dispose(); projection = null; ChildView = null; }
     }
 }

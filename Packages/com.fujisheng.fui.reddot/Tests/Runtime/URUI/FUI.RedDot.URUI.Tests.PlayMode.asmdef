@@ -1,0 +1,29 @@
+{
+  "name": "FUI.RedDot.URUI.Tests.PlayMode",
+  "rootNamespace": "FUI.RedDot.URUI.Tests",
+  "references": [
+    "FUI.Core",
+    "FUI.RedDot",
+    "FUI.RedDot.Unity",
+    "FUI.RedDot.URUI",
+    "FUI.Rendering.URUI",
+    "URUI.Runtime"
+  ],
+  "includePlatforms": [],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS",
+    "FUI_URUI"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.fujisheng.fui.urui",
+      "expression": "",
+      "define": "FUI_URUI"
+    }
+  ],
+  "noEngineReferences": false
+}

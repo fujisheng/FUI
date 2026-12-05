@@ -7,7 +7,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 拖拽容器；原生事件逻辑由共享行为持有。
     /// </summary>
-    public sealed class DragElement : ElementAdapter, IPointerDragElement, IPointerDragCancellationElement
+    public sealed class DragElement : ElementAdapter, IPointerDragElement
     {
         readonly DragBehavior drag;
         public DragElement(Element element, string name, float threshold = 4) : base(element, name)
@@ -34,7 +34,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 保留图片能力的拖拽元素。
     /// </summary>
-    public sealed class DragImageElement : ImageElement, IPointerDragElement, IPointerDragCancellationElement
+    public sealed class DragImageElement : ImageElement, IPointerDragElement
     {
         readonly DragBehavior drag;
         public DragImageElement(Element element, string name, float threshold = 4) : base(element, name)
@@ -61,7 +61,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 保留文本能力的拖拽元素。
     /// </summary>
-    public sealed class DragTextElement : TextElement, IPointerDragElement, IPointerDragCancellationElement
+    public sealed class DragTextElement : TextElement, IPointerDragElement
     {
         readonly DragBehavior drag;
         public DragTextElement(Element element, string name, float threshold = 4) : base(element, name)
@@ -88,7 +88,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 保留原生键盘按钮行为的拖拽元素。
     /// </summary>
-    public sealed class DragButtonElement : ButtonElement, IPointerDragElement, IPointerDragCancellationElement
+    public sealed class DragButtonElement : ButtonElement, IPointerDragElement
     {
         readonly DragBehavior drag;
         public DragButtonElement(Element element, string name, float threshold = 4) : base(element, name)

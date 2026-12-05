@@ -11,17 +11,25 @@ namespace FUI.Tests
 {
     public sealed class BindingInspectionTests
     {
-        interface IInheritedContent : ITextContentElement { }
+        interface IInheritedContent : ITextElement { }
         sealed class NamedElement : IElement
         {
             public string Name => "target";
             public IElement Parent => null;
+            public BindableProperty<bool> Visible { get; } = new BindableProperty<bool>(true);
         }
         sealed class ContentElement : IInheritedContent
         {
             public string Name => "target";
             public IElement Parent => null;
+            public BindableProperty<bool> Visible { get; } = new BindableProperty<bool>(true);
+            public BindableProperty<Rgba> Tint { get; } = new BindableProperty<Rgba>();
+            public BindableProperty<string> Text { get; } = new BindableProperty<string>(string.Empty);
             public BindableProperty<object> Content { get; set; } = new BindableProperty<object>();
+            public BindableProperty<IFormattedTextValue> FormattedTextValue { get; } = new BindableProperty<IFormattedTextValue>();
+            public BindableProperty<float> FontSize { get; } = new BindableProperty<float>(16f);
+            public BindableProperty<bool> RichText { get; } = new BindableProperty<bool>(true);
+            public BindableProperty<TextAlignment> TextAlignment { get; } = new BindableProperty<TextAlignment>();
         }
         sealed class ProbeView : IView
         {
@@ -118,11 +126,37 @@ namespace FUI.Tests
             manifest.commands.Add(new CommandBindingDescriptor
             {
                 commandInfo = new CommandDescriptor { name = "Click" },
-                targetInfo = new CommandTargetDescriptor { path = "absent", type = typeof(IClickElement).FullName, propertyName = "Click" },
+                targetInfo = new CommandTargetDescriptor { path = "absent", type = typeof(IButtonElement).FullName, propertyName = "Click" },
             });
             var report = BindingInspection.Inspect(new ProbeView(), manifest);
             Assert.AreEqual(1, report.TargetCount);
             Assert.AreEqual("missing-node", report.Issues.Single().Code);
+        }
+
+        public sealed class NestedOuter
+        {
+            public sealed class NestedInner : IElement
+            {
+                public string Name => "nested";
+                public IElement Parent => null;
+                public BindableProperty<bool> Visible { get; } = new BindableProperty<bool>(true);
+                public BindableProperty<IReadOnlyList<LineSegment>> Segments { get; } = new BindableProperty<IReadOnlyList<LineSegment>>();
+            }
+        }
+
+        [Test]
+        public void ResolvesNestedCSharpDisplayNamesAndClosedGenericTypes()
+        {
+            var nested = TypeExtensions.ResolveTypeByDisplayName(
+                $"{typeof(BindingInspectionTests).FullName}.{nameof(NestedOuter)}.{nameof(NestedOuter.NestedInner)}");
+            Assert.That(nested, Is.EqualTo(typeof(NestedOuter.NestedInner)));
+
+            var generic = TypeExtensions.ResolveTypeByDisplayName("global::System.Collections.Generic.IReadOnlyList<FUI.Rendering.LineSegment>");
+            Assert.That(generic, Is.EqualTo(typeof(IReadOnlyList<LineSegment>)));
+
+            var manifest = Manifest(path: "nested", type: nested.FullName, member: nameof(NestedOuter.NestedInner.Segments));
+            var view = new ProbeView(new NestedOuter.NestedInner());
+            Assert.That(BindingInspection.Inspect(view, manifest).IsValid, Is.True);
         }
     }
 }

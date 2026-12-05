@@ -65,6 +65,17 @@ visit_package() {
 
 visit_package "$package_id"
 
+if [[ "$package_id" == "com.fujisheng.fui.reddot" ]]; then
+    visit_package "com.fujisheng.fui.ugui"
+    dependencies="$(jq '. + {"com.unity.ugui": "2.0.0"}' <<< "$dependencies")"
+    urui_package="${FUI_URUI_PACKAGE:-$repo_root/../URUI/Packages/com.fujisheng.urui}"
+    if [[ -f "$urui_package/package.json" ]]; then
+        visit_package "com.fujisheng.fui.urui"
+        dependencies="$(jq --arg path "file:$urui_package" '. + {"com.fujisheng.urui": $path, "com.unity.render-pipelines.universal": "17.3.0"}' <<< "$dependencies")"
+    fi
+fi
+
+include_urui_testable=false
 # URUI lives in a sibling repository, not under FUI/Packages; inject it for the
 # FUI.URUI test project. CI must publish URUI or set FUI_URUI_PACKAGE to a checkout.
 if [[ "$package_id" == "com.fujisheng.fui.urui" || "$package_id" == "com.fujisheng.urui.effect" ]]; then
@@ -75,6 +86,7 @@ if [[ "$package_id" == "com.fujisheng.fui.urui" || "$package_id" == "com.fujishe
         exit 1
     fi
     dependencies="$(jq --arg path "file:$urui_package" '. + {"com.fujisheng.urui": $path, "com.unity.render-pipelines.universal": "17.3.0"}' <<< "$dependencies")"
+    include_urui_testable=true
 fi
 
 rm -f "$seen_file"
@@ -82,7 +94,8 @@ rm -f "$seen_file"
 jq -n \
     --argjson dependencies "$dependencies" \
     --arg package_id "$package_id" \
-    '{dependencies: $dependencies, testables: ([$package_id] + (if $dependencies["com.fujisheng.urui"] then ["com.fujisheng.urui"] else [] end) | unique)}' \
+    --argjson include_urui_testable "$include_urui_testable" \
+    '{dependencies: $dependencies, testables: ([$package_id] + (if $include_urui_testable then ["com.fujisheng.urui"] else [] end) | unique)}' \
     > "$test_project/Packages/manifest.json"
 
 printf '%s\n' \

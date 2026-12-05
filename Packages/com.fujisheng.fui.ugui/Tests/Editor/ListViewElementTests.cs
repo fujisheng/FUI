@@ -421,7 +421,7 @@ namespace FUI.Tests
             Assert.That(content.childCount, Is.LessThanOrEqualTo(22));
             Assert.That(list.TryGetBoundItemViewModel(999, out _), Is.False);
 
-            ((IScrollableListView)list).ScrollRequest.Value = new ItemScrollRequest(999, 1);
+            ((IListView)list).ScrollRequest.Value = new ItemScrollRequest(999, 1);
 
             Assert.That(list.TryGetBoundItemViewModel(999, out var item), Is.True);
             Assert.That(item, Is.SameAs(data[999]));

@@ -138,10 +138,12 @@ namespace FUI.Editor.Inspection
                 {
                     if(GUILayout.Button("?", GUILayout.Width(20)))
                     {
-                        var viewModel = instance.ViewModel;
-                        var property = viewModel.GetType().GetProperty(info.propertyInfo.name);
-                        var propertyValue = property.GetValue(viewModel);
-                        DetailsWindow.ShowDetails(Vector2.zero, "PropertyValue", propertyValue, $"{contextInfo.viewModelType}.{info.propertyInfo.name}({info.propertyInfo.type})");
+                        var viewModel = instance?.ViewModel;
+                        var property = viewModel?.GetType().GetProperty(
+                            info.propertyInfo.name,
+                            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                        var propertyValue = viewModel != null && property != null ? property.GetValue(viewModel) : "<unavailable>";
+                        DetailsWindow.ShowDetails(Vector2.zero, "PropertyValue", propertyValue ?? "null", $"{contextInfo.viewModelType}.{info.propertyInfo.name}({info.propertyInfo.type})");
                     }
                 }
 
@@ -175,12 +177,21 @@ namespace FUI.Editor.Inspection
                     if(GUILayout.Button("?", GUILayout.Width(20)))
                     {
                         var targetType = info.targetInfo.type.GetNamedType();
-                        var target = (this.target as IView).GetElement(info.targetInfo.path, targetType);
-                        var targetMember = ElementMemberResolver.Resolve(targetType, info.targetInfo.propertyName);
-                        var property = targetMember is PropertyInfo targetProperty
-                            ? targetProperty.GetValue(target)
-                            : ((FieldInfo)targetMember).GetValue(target);
-                        DetailsWindow.ShowDetails(Vector2.zero, "TargetValue", property, $"{info.targetInfo.type}.{info.targetInfo.propertyName}({info.targetInfo.propertyType})");
+                        var target = targetType != null && this.target is IView currentView
+                            ? currentView.GetElement(info.targetInfo.path, targetType)
+                            : null;
+                        if (target != null)
+                        {
+                            var targetMember = ElementMemberResolver.Resolve(targetType, info.targetInfo.propertyName);
+                            var property = targetMember is PropertyInfo targetProperty
+                                ? targetProperty.GetValue(target)
+                                : (targetMember as FieldInfo)?.GetValue(target);
+                            DetailsWindow.ShowDetails(Vector2.zero, "TargetValue", property ?? "null", $"{info.targetInfo.type}.{info.targetInfo.propertyName}({info.targetInfo.propertyType})");
+                        }
+                        else
+                        {
+                            DetailsWindow.ShowDetails(Vector2.zero, "TargetValue", "<unavailable>", $"{info.targetInfo.type}.{info.targetInfo.propertyName}({info.targetInfo.propertyType})");
+                        }
                     }
                 }
 
@@ -243,6 +254,11 @@ namespace FUI.Editor.Inspection
 
         void PingTarget(string elementName, System.Type elementType)
         {
+            if (elementType == null)
+            {
+                return;
+            }
+
             if (instance != null)
             {
                 var runtimeTarget = view.GetElement(elementName, elementType) as Component;
@@ -257,8 +273,10 @@ namespace FUI.Editor.Inspection
             var editModeTarget = viewComponent
                 ?.GetComponentsInChildren<MonoBehaviour>(true)
                 .FirstOrDefault(component =>
-                    component.gameObject.name == elementName
-                    && elementType.IsAssignableFrom(component.GetType()));
+                    elementType.IsAssignableFrom(component.GetType())
+                    && (component is Element element
+                        ? element.ResolvedEditModeName == elementName
+                        : component.gameObject.name == elementName));
             if (editModeTarget != null)
             {
                 EditorGUIUtility.PingObject(editModeTarget.gameObject);

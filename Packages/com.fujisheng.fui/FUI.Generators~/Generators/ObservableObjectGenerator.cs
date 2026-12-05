@@ -50,7 +50,8 @@ namespace FUI.Generators
             var declarations = Utility.GetSourceDeclarations(typeSymbol);
             ValidatePropertyMode(context, compilation, declarations);
 
-            var namespaceName = typeSymbol.ContainingNamespace.ToDisplayString();
+            var namespaceName = Utility.GetNamespaceDisplay(typeSymbol);
+            var containingTypes = Utility.GetContainingTypeHeaders(typeSymbol);
             var className = typeSymbol.Name;
             var fullTypeName = typeSymbol.ToDisplayString();
 
@@ -69,9 +70,18 @@ namespace FUI.Generators
                 codeBuilder.AppendLine("{");
             }
 
+            var indentLevel = string.IsNullOrEmpty(namespaceName) ? 0 : 1;
+            for (var i = 0; i < containingTypes.Count; i++)
+            {
+                var outerIndent = new string(' ', indentLevel * 4);
+                codeBuilder.AppendLine($"{outerIndent}{containingTypes[i]}");
+                codeBuilder.AppendLine($"{outerIndent}{{");
+                indentLevel++;
+            }
+
             // 生成partial类
-            var indent = string.IsNullOrEmpty(namespaceName) ? "" : "    ";
-            codeBuilder.AppendLine($"{indent}public partial class {className} : FUI.Presentation.ISynchronizeProperties");
+            var indent = new string(' ', indentLevel * 4);
+            codeBuilder.AppendLine($"{indent}partial class {className} : FUI.Presentation.ISynchronizeProperties");
             codeBuilder.AppendLine($"{indent}{{");
 
             var properties = GetObservableMembers(declarations, compilation, typeSymbol);
@@ -142,12 +152,11 @@ namespace FUI.Generators
             }
 
             // 生成ISynchronizeProperties实现
-            //codeBuilder.AppendLine($"{indent}    void FUI.Presentation.ISynchronizeProperties.Synchronize()");
-            // Synchronize 属于可观察数据继承链，不取决于基类是否声明 View Binding。
-            // 例如抽象列表项没有绑定特性，但仍会生成 virtual Synchronize，派生项必须 override。
+            // Synchronize 属于可观察数据继承链，支持同程序集与跨程序集基类链。
             var baseIsObservable = typeSymbol.BaseType != null
-                && typeSymbol.BaseType.DeclaringSyntaxReferences.Length > 0
-                && typeSymbol.BaseType.IsObservableObject();
+                && typeSymbol.BaseType.IsObservableObject()
+                && (typeSymbol.BaseType.DeclaringSyntaxReferences.Length > 0
+                    || typeSymbol.BaseType.IsISynchronizeProperties());
             var modify = baseIsObservable ? "override" : "virtual";
             codeBuilder.AppendLine($"{indent}    public {modify} void Synchronize()");
             codeBuilder.AppendLine($"{indent}    {{");
@@ -162,6 +171,12 @@ namespace FUI.Generators
 
             codeBuilder.AppendLine($"{indent}}}");
 
+            for (var i = containingTypes.Count - 1; i >= 0; i--)
+            {
+                indentLevel--;
+                codeBuilder.AppendLine($"{new string(' ', indentLevel * 4)}}}");
+            }
+
             // 结束命名空间
             if (!string.IsNullOrEmpty(namespaceName))
             {
@@ -172,7 +187,7 @@ namespace FUI.Generators
             var formattedCode = Utility.FormatCode(code);
 
             // 添加生成的源文件
-            var fileName = $"{fullTypeName}.PropertyChanged.g.cs";
+            var fileName = $"{Utility.SanitizeFileHint(fullTypeName)}.PropertyChanged.g.cs";
             context.AddSource(fileName, formattedCode);
         }
 

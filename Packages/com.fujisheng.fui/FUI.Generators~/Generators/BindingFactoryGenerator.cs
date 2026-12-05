@@ -29,8 +29,9 @@ namespace FUI.Generators
             Compilation compilation,
             IEnumerable<ClassDeclarationSyntax> declarations)
         {
-            // Presenter 选择在编译期完成，运行时只执行生成的直接构造委托。
+            // Presenter 选择在编译期完成，优先检查当前程序集，未找到时跨引用 FUI.Core 的程序集查找。
             var allTypes = GetAllTypes(compilation.Assembly.GlobalNamespace).ToArray();
+            var externalTypes = GetReferencedFuiTypes(compilation);
             var factories = new List<FactoryInfo>();
             foreach (var declaration in declarations)
             {
@@ -50,7 +51,7 @@ namespace FUI.Generators
                     factories.Add(new FactoryInfo
                     {
                         ViewModel = viewModel,
-                        Presenter = SelectDefaultPresenter(viewModel, allTypes),
+                        Presenter = SelectDefaultPresenter(viewModel, allTypes, externalTypes),
                         ViewName = bindingInfo.viewName ?? string.Empty,
                     });
                 }
@@ -97,7 +98,7 @@ namespace FUI.Generators
             var viewModel = factory.ViewModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             var presenter = factory.Presenter?.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)
                 ?? "global::FUI.Presentation.EmptyPresenter";
-            var contextName = $"{viewModel}.{factory.ViewModel.Name}_{factory.ViewName}_BindingContext";
+            var contextName = $"{viewModel}.{Utility.GetContextClassName(factory.ViewModel.Name, factory.ViewName)}";
             return $@"
         global::FUI.Infrastructure.GeneratedBindingRegistry.Register<{viewModel}>(
             static (view, viewModel) => new {contextName}(view, viewModel),
@@ -106,10 +107,19 @@ namespace FUI.Generators
 
         static INamedTypeSymbol SelectDefaultPresenter(
             INamedTypeSymbol viewModel,
-            IEnumerable<INamedTypeSymbol> allTypes)
+            IEnumerable<INamedTypeSymbol> localTypes,
+            IEnumerable<INamedTypeSymbol> externalTypes)
+        {
+            return SelectDefaultPresenterFromPool(viewModel, localTypes)
+                ?? SelectDefaultPresenterFromPool(viewModel, externalTypes);
+        }
+
+        static INamedTypeSymbol SelectDefaultPresenterFromPool(
+            INamedTypeSymbol viewModel,
+            IEnumerable<INamedTypeSymbol> candidatesPool)
         {
             // 显式 PresenterForAttribute 优先，确保一个 ViewModel 有多个 Presenter 时选择确定。
-            var explicitPresenters = allTypes
+            var explicitPresenters = candidatesPool
                 .Where(type => !type.IsAbstract && type.GetAttributes().Any(attribute =>
                     attribute.AttributeClass?.ToDisplayString() == PresenterAttributeName
                     && attribute.ConstructorArguments.Length > 0
@@ -126,7 +136,7 @@ namespace FUI.Generators
             }
 
             // 未显式指定时仅在唯一兼容 Presenter 的情况下自动选择，避免依赖扫描顺序。
-            var compatiblePresenters = allTypes
+            var compatiblePresenters = candidatesPool
                 .Where(type => !type.IsAbstract && type.AllInterfaces.Any(@interface =>
                     @interface.OriginalDefinition.ToDisplayString() == "FUI.Presentation.IPresenter<TObservableObject>"
                     && @interface.TypeArguments.Length == 1
@@ -136,6 +146,34 @@ namespace FUI.Generators
                     StringComparer.Ordinal)
                 .ToArray();
             return compatiblePresenters.Length == 1 ? compatiblePresenters[0] : null;
+        }
+
+        static INamedTypeSymbol[] GetReferencedFuiTypes(Compilation compilation)
+        {
+            var types = new List<INamedTypeSymbol>();
+            foreach (var assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+            {
+                var assemblyName = assembly.Name ?? string.Empty;
+                if (assemblyName.StartsWith("System.", StringComparison.Ordinal)
+                    || assemblyName == "System"
+                    || assemblyName == "mscorlib"
+                    || assemblyName == "netstandard"
+                    || assemblyName.StartsWith("Microsoft.", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var referencesCore = assemblyName == "FUI.Core"
+                    || assembly.Modules.Any(module =>
+                        module.ReferencedAssemblySymbols.Any(reference => reference.Name == "FUI.Core"));
+                if (!referencesCore)
+                {
+                    continue;
+                }
+
+                types.AddRange(GetAllTypes(assembly.GlobalNamespace));
+            }
+            return types.ToArray();
         }
 
         static IEnumerable<INamedTypeSymbol> GetAllTypes(INamespaceSymbol root)

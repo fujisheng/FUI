@@ -98,14 +98,97 @@ namespace FUI.Generators
         /// <returns></returns>
         public static bool IsValueConverter(this ITypeSymbol type, out ITypeSymbol valueType, out ITypeSymbol targetType)
         {
+            return TryMatchConverterInterface(type, typeof(FUI.Binding.IValueConverter<,>).GetGenericTypeDefinition(), out valueType, out targetType);
+        }
+
+        /// <summary>
+        /// 判断一个类型是否提供正向值转换能力（实现 IForwardValueConverter&lt;,&gt; 或 IValueConverter&lt;,&gt;）。
+        /// </summary>
+        public static bool TryGetForwardValueConverter(this ITypeSymbol type, out ITypeSymbol valueType, out ITypeSymbol targetType)
+        {
+            if (TryMatchConverterInterface(type, typeof(FUI.Binding.IForwardValueConverter<,>).GetGenericTypeDefinition(), out valueType, out targetType))
+            {
+                return true;
+            }
+
+            return IsValueConverter(type, out valueType, out targetType);
+        }
+
+        /// <summary>
+        /// 判断一个类型是否提供反向值转换能力（实现 IBackwardValueConverter&lt;,&gt; 或 IValueConverter&lt;,&gt;）。
+        /// </summary>
+        public static bool TryGetBackwardValueConverter(this ITypeSymbol type, out ITypeSymbol valueType, out ITypeSymbol targetType)
+        {
+            if (TryMatchConverterInterface(type, typeof(FUI.Binding.IBackwardValueConverter<,>).GetGenericTypeDefinition(), out valueType, out targetType))
+            {
+                return true;
+            }
+
+            return IsValueConverter(type, out valueType, out targetType);
+        }
+
+        /// <summary>
+        /// 判断元素属性是否通过 [ExternalValue] 标记为由外部系统修改的可同步属性。
+        /// </summary>
+        public static bool IsExternalValueProperty(this IPropertySymbol property)
+        {
+            for (var current = property; current != null; current = current.OverriddenProperty)
+            {
+                if (HasExternalValueAttribute(current))
+                {
+                    return true;
+                }
+            }
+
+            if (property?.ContainingType != null)
+            {
+                foreach (var iface in property.ContainingType.AllInterfaces)
+                {
+                    foreach (var member in iface.GetMembers(property.Name))
+                    {
+                        if (member is IPropertySymbol ifaceProp && HasExternalValueAttribute(ifaceProp))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        static bool HasExternalValueAttribute(IPropertySymbol property)
+        {
+            foreach (var attribute in property.GetAttributes())
+            {
+                var fullName = attribute.AttributeClass?.ToDisplayString();
+                if (fullName == "FUI.Binding.ExternalValueAttribute")
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool TryMatchConverterInterface(ITypeSymbol type, Type openInterfaceType, out ITypeSymbol valueType, out ITypeSymbol targetType)
+        {
             valueType = null;
             targetType = null;
+            if (type == null)
+            {
+                return false;
+            }
 
-            var valueConverterType = typeof(FUI.Binding.IValueConverter<,>).GetGenericTypeDefinition();
+            if (type is INamedTypeSymbol selfNamed && selfNamed.IsGenericType && selfNamed.ConstructedFrom.Matches(openInterfaceType))
+            {
+                valueType = selfNamed.TypeArguments[0];
+                targetType = selfNamed.TypeArguments[1];
+                return true;
+            }
 
             foreach (var interfaceType in type.AllInterfaces)
             {
-                if (interfaceType.IsGenericType && interfaceType.ConstructedFrom.Matches(valueConverterType))
+                if (interfaceType.IsGenericType && interfaceType.ConstructedFrom.Matches(openInterfaceType))
                 {
                     valueType = interfaceType.TypeArguments[0];
                     targetType = interfaceType.TypeArguments[1];

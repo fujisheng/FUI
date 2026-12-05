@@ -1,6 +1,6 @@
 using System;using System.IO;using System.Linq;using System.Reflection;using System.Runtime.ExceptionServices;using NUnit.Framework;
 namespace FUI.Portable.Tests{public sealed class Batch3NativeTests{
-[TestCase(0,new[]{"True","True","True","True"},TestName="Batch3NativeImageInterfacesReuseOriginalSourceAndGraphicalObjects")]
+[TestCase(0,new[]{"True","True","True","True","True"},TestName="Batch3NativeImageInterfacesReuseOriginalSourceAndGraphicalObjects")]
 [TestCase(1,new[]{"1","0","b","b"},TestName="Batch3ActualSpriteSlotReleasesPreviousLeaseOnSourceReplacement")]
 [TestCase(2,new[]{"0","1","a","a"},TestName="Batch3ActualSpriteSlotRollsBackFailedSourceAndReleasesFailedCandidate")]
 [TestCase(3,new[]{"1","null","direct"},TestName="Batch3ActualSpriteSlotDirectAssignmentClearsSourceAndReleasesLease")]

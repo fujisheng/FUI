@@ -9,6 +9,7 @@ namespace TextMigration
         public string Name => "Custom";
         public IElement Parent => null;
         public BindableProperty<string> Text { get; } = new BindableProperty<string>(string.Empty);
+        public BindableProperty<object> Content { get; } = new BindableProperty<object>();
         public BindableProperty<float> FontSize { get; } = new BindableProperty<float>(16);
         public BindableProperty<bool> RichText { get; } = new BindableProperty<bool>(false);
         public BindableProperty<bool> Visible { get; } = new BindableProperty<bool>(true);
@@ -17,7 +18,7 @@ namespace TextMigration
         public BindableProperty<IFormattedTextValue> FormattedTextValue { get; } = new BindableProperty<IFormattedTextValue>();
         public void Dispose()
         {
-            Text.Dispose();FontSize.Dispose();RichText.Dispose();Visible.Dispose();Tint.Dispose();TextAlignment.Dispose();FormattedTextValue.Dispose();
+            Text.Dispose();Content.Dispose();FontSize.Dispose();RichText.Dispose();Visible.Dispose();Tint.Dispose();TextAlignment.Dispose();FormattedTextValue.Dispose();
         }
     }
     public static class Scenario

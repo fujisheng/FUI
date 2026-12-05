@@ -17,7 +17,7 @@ namespace FUI.Rendering.UGUI.Elements
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("FUI/Elements/Screen Position")]
-    public class ScreenPositionElement : RectTransformElement, IScreenPositionElement
+    public class ScreenPositionElement : RectTransformElement
     {
         [SerializeField]
         RectTransform targetRectTransform;
@@ -31,7 +31,7 @@ namespace FUI.Rendering.UGUI.Elements
         /// <summary>转换结果写入的坐标空间。</summary>
         public BindableProperty<ScreenCoordinateSpace> CoordinateSpace { get; private set; }
 
-        public BindableProperty<PointerPosition> ScreenPositionValue {get;private set;}
+        protected override RectTransform ScreenPositionTargetRect => targetRectTransform;
 
         protected override void OnInitialize()
         {
@@ -46,13 +46,6 @@ namespace FUI.Rendering.UGUI.Elements
                     $"Element '{Name}' requires a target RectTransform or a RectTransform parent.");
             }
 
-            ScreenPositionValue = CreateProperty(default(PointerPosition), (_, value) =>
-            {
-                var canvas = GetComponentInParent<Canvas>();
-                var camera = canvas && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-                if (RectTransformUtility.ScreenPointToLocalPointInRectangle(targetRectTransform, new Vector2(value.x,value.y), camera, out var point))
-                { LocalPosition.Value = point; }
-            });
             ScreenPosition = CreateProperty(Vector2.zero, (oldValue, newValue) => UpdatePosition());
             Camera = CreateProperty<Camera>(null, (oldValue, newValue) => UpdatePosition());
             CoordinateSpace = CreateProperty(ScreenCoordinateSpace.World, (oldValue, newValue) => UpdatePosition());

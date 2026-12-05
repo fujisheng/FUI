@@ -166,6 +166,7 @@ namespace FUI.Navigation
             }
 
             var transition = GetCloseTransition(instance);
+            instance.ActiveTransition = transition;
             _ = CompleteCloseOperationAsync(instance, version, transition, CancellationToken.None);
 
             return true;
@@ -183,6 +184,7 @@ namespace FUI.Navigation
             }
 
             var transition = GetCloseTransition(instance);
+            instance.ActiveTransition = transition;
             await CompleteCloseOperationAsync(instance, version, transition, cancellationToken);
         }
 
@@ -382,8 +384,15 @@ namespace FUI.Navigation
             }
             finally
             {
+                try
+                {
+                    await executionContext.SwitchToMainThreadAsync(CancellationToken.None);
+                }
+                catch (Exception exception)
+                {
+                    LogFailure(null, "PreloadCleanupThreadSwitch", exception, "Continue releasing preload resources");
+                }
                 DisposePreparedResource(preload);
-                await executionContext.SwitchToMainThreadAsync(CancellationToken.None);
                 pendingPreloadOperations.Remove(operation);
                 operation.Cancellation.Dispose();
             }
@@ -458,21 +467,43 @@ namespace FUI.Navigation
                 throw new ArgumentOutOfRangeException(nameof(unscaledDeltaTime));
             }
 
-            foreach (var entry in cache.ToArray())
+            if (cache.Count == 0)
             {
+                return;
+            }
+
+            for (var index = 0; index < cache.Count; index++)
+            {
+                var entry = cache[index];
                 if (entry.Route.Descriptor.Settings.CacheMode != CacheMode.Timed)
                 {
                     continue;
                 }
 
                 entry.Age += unscaledDeltaTime;
-                if (entry.Age < entry.Route.Descriptor.Settings.CacheDuration)
+                if (entry.Age >= entry.Route.Descriptor.Settings.CacheDuration)
                 {
-                    continue;
+                    expiredCacheBuffer.Add(entry);
                 }
+            }
 
-                cache.Remove(entry);
-                DestroyCachedEntry(entry, "TimedCacheExpired");
+            if (expiredCacheBuffer.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                for (var index = 0; index < expiredCacheBuffer.Count; index++)
+                {
+                    var entry = expiredCacheBuffer[index];
+                    cache.Remove(entry);
+                    DestroyCachedEntry(entry, "TimedCacheExpired");
+                }
+            }
+            finally
+            {
+                expiredCacheBuffer.Clear();
             }
         }
 
@@ -488,31 +519,45 @@ namespace FUI.Navigation
             }
 
             shuttingDown = true;
-            CancelPendingOpens();
-            InvalidatePendingPreloads();
-            var snapshot = entries.Values.ToArray();
-            activeOrder.Clear();
-            history.Clear();
-            focusedHandle = ViewHandle.Invalid;
+            try
+            {
+                CancelPendingOpens();
+                InvalidatePendingPreloads();
+                var snapshot = entries.Values.ToArray();
+                activeOrder.Clear();
+                history.Clear();
+                focusedHandle = ViewHandle.Invalid;
 
-            foreach (var instance in snapshot)
-            {
-                instance.OperationVersion++;
-                DestroyInstance(instance, "Shutdown");
-            }
+                foreach (var instance in snapshot)
+                {
+                    instance.OperationVersion++;
+                    try
+                    {
+                        StopActiveTransition(instance);
+                    }
+                    catch (Exception exception)
+                    {
+                        LogFailure(instance, "ShutdownTransition", exception, "Continue shutdown");
+                    }
+                    DestroyInstance(instance, "Shutdown");
+                }
 
-            entries.Clear();
-            foreach (var entry in cache.ToArray())
-            {
-                DestroyCachedEntry(entry, "ShutdownCache");
+                entries.Clear();
+                foreach (var entry in cache.ToArray())
+                {
+                    DestroyCachedEntry(entry, "ShutdownCache");
+                }
+                cache.Clear();
+                foreach (var preload in preloads.Values)
+                {
+                    preload.Dispose();
+                }
+                preloads.Clear();
             }
-            cache.Clear();
-            foreach (var preload in preloads.Values)
+            finally
             {
-                preload.Dispose();
+                shuttingDown = false;
             }
-            preloads.Clear();
-            shuttingDown = false;
         }
 
         /// <summary>
@@ -521,14 +566,7 @@ namespace FUI.Navigation
         public void CloseAllExcept(Layer layer)
         {
             AssertReady();
-            var handles = activeOrder
-                .Where(handle => entries.TryGetValue(handle, out var instance)
-                    && instance.Route.Descriptor.Settings.Layer != layer)
-                .ToArray();
-            foreach (var handle in handles)
-            {
-                Close(handle);
-            }
+            CloseLayerFiltered(layer, excludeLayer: true);
         }
 
         /// <summary>
@@ -537,14 +575,69 @@ namespace FUI.Navigation
         public void CloseLayer(Layer layer)
         {
             AssertReady();
-            var handles = activeOrder
-                .Where(handle => entries.TryGetValue(handle, out var instance)
-                    && instance.Route.Descriptor.Settings.Layer == layer)
-                .ToArray();
-            foreach (var handle in handles)
+            CloseLayerFiltered(layer, excludeLayer: false);
+        }
+
+        void CloseLayerFiltered(Layer layer, bool excludeLayer)
+        {
+            var batch = closeBatchBuffer.Count == 0 && closeBatchSet.Count == 0
+                ? closeBatchBuffer
+                : new List<ViewHandle>();
+            var batchSet = ReferenceEquals(batch, closeBatchBuffer)
+                ? closeBatchSet
+                : new HashSet<ViewHandle>();
+
+            try
             {
-                Close(handle);
+                for (var index = 0; index < activeOrder.Count; index++)
+                {
+                    var handle = activeOrder[index];
+                    if (!entries.TryGetValue(handle, out var instance))
+                    {
+                        continue;
+                    }
+
+                    var matches = excludeLayer
+                        ? instance.Route.Descriptor.Settings.Layer != layer
+                        : instance.Route.Descriptor.Settings.Layer == layer;
+                    if (matches && batchSet.Add(handle))
+                    {
+                        batch.Add(handle);
+                    }
+                }
+
+                // 复制当前批次，防止 OnClose 重入 CloseLayer 时污染缓冲，同时保持非显式依赖由父页面统一释放。
+                var snapshot = batch.Count == 0 ? Array.Empty<ViewHandle>() : batch.ToArray();
+                batch.Clear();
+                for (var index = 0; index < snapshot.Length; index++)
+                {
+                    var handle = snapshot[index];
+                    if (entries.TryGetValue(handle, out var entry)
+                        && !entry.ExplicitOwner
+                        && HasAnyOwnerInSet(entry.Owners, batchSet))
+                    {
+                        continue;
+                    }
+                    Close(handle);
+                }
             }
+            finally
+            {
+                batch.Clear();
+                batchSet.Clear();
+            }
+        }
+
+        static bool HasAnyOwnerInSet(HashSet<ViewHandle> owners, HashSet<ViewHandle> targetHandles)
+        {
+            foreach (var owner in owners)
+            {
+                if (targetHandles.Contains(owner))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
     }

@@ -1,24 +1,15 @@
 using System;
+using System.Collections.Generic;
 using FUI.Binding;
+using FUI.RedDot;
 using FUI.Rendering.UGUI;
 using TMPro;
 using UnityEngine;
 
 namespace FUI.RedDot.UGUI
 {
-    /// <summary>红点视觉的显示模式。</summary>
-    public enum RedDotVisualMode
-    {
-        /// <summary>只显示圆点。</summary>
-        Dot,
-        /// <summary>始终显示数量。</summary>
-        Count,
-        /// <summary>数量为 1 显示圆点，大于 1 显示数量。</summary>
-        Auto,
-    }
-
     /// <summary>把一个强类型 Key 的已提交状态映射到当前 Prefab 自己的红点视觉。</summary>
-    public class RedDotElement : RectTransformElement
+    public class RedDotElement : RectTransformElement, IRedDotElement
     {
         [SerializeField] protected GameObject visualRoot;
         [SerializeField] protected TMP_Text countLabel;
@@ -140,7 +131,15 @@ namespace FUI.RedDot.UGUI
         void TrySubscribe()
         {
             if (!initialized || !isActiveAndEnabled || subscription != null || reader == null || !Key.Value.IsValid) return;
-            subscription = reader.Subscribe(Key.Value, ApplyState);
+            try
+            {
+                subscription = reader.Subscribe(Key.Value, ApplyState);
+            }
+            catch (KeyNotFoundException exception)
+            {
+                HideVisual();
+                Debug.LogException(exception);
+            }
         }
 
         void Unsubscribe()

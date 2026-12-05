@@ -70,7 +70,7 @@ namespace FUI.Navigation
     /// Route 固化后的不可变运行时配置。
     /// Source Generator 在编译期读取 RoutePolicyAttribute，运行时不再扫描 Attribute 或程序集。
     /// </summary>
-    public sealed class RoutePolicy
+    public sealed class RoutePolicy : IEquatable<RoutePolicy>
     {
         public static RoutePolicy Default { get; } = new RoutePolicy();
 
@@ -141,6 +141,96 @@ namespace FUI.Navigation
             EnterTransitionProvider = enterTransitionProvider;
             ExitTransitionProvider = exitTransitionProvider;
             Dependencies = dependencies ?? Array.Empty<RouteDependency>();
+        }
+
+        public bool Equals(RoutePolicy other)
+        {
+            if (ReferenceEquals(this, other))
+            {
+                return true;
+            }
+            if (other == null)
+            {
+                return false;
+            }
+
+            return Layer == other.Layer
+                && HistoryMode == other.HistoryMode
+                && CoverageMode == other.CoverageMode
+                && InputCoverage == other.InputCoverage
+                && TakeFocus == other.TakeFocus
+                && CacheMode == other.CacheMode
+                && AllowMultiple == other.AllowMultiple
+                && CacheCapacity == other.CacheCapacity
+                && CacheDuration.Equals(other.CacheDuration)
+                && Equals(EnterTransitionProvider, other.EnterTransitionProvider)
+                && Equals(ExitTransitionProvider, other.ExitTransitionProvider)
+                && DependenciesEqual(Dependencies, other.Dependencies);
+        }
+
+        public override bool Equals(object obj) => Equals(obj as RoutePolicy);
+
+        public override int GetHashCode()
+        {
+            var left = HashCode.Combine(
+                Layer,
+                HistoryMode,
+                CoverageMode,
+                InputCoverage,
+                TakeFocus,
+                CacheMode,
+                AllowMultiple,
+                CacheCapacity);
+            var right = HashCode.Combine(
+                CacheDuration,
+                EnterTransitionProvider,
+                ExitTransitionProvider,
+                Dependencies.Length);
+            return HashCode.Combine(left, right);
+        }
+
+        static bool DependenciesEqual(RouteDependency[] left, RouteDependency[] right)
+        {
+            if (ReferenceEquals(left, right))
+            {
+                return true;
+            }
+            if (left == null || right == null || left.Length != right.Length)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < left.Length; i++)
+            {
+                var l = left[i];
+                var r = right[i];
+                if (ReferenceEquals(l, r))
+                {
+                    continue;
+                }
+                if (l == null || r == null || l.Timing != r.Timing)
+                {
+                    return false;
+                }
+
+                // 仅浅层比对目标路由标识，避免环依赖或嵌套 Settings 引发递归比较。
+                var leftRoute = l.Route;
+                var rightRoute = r.Route;
+                if (ReferenceEquals(leftRoute, rightRoute))
+                {
+                    continue;
+                }
+                if (leftRoute == null
+                    || rightRoute == null
+                    || leftRoute.AssetKey != rightRoute.AssetKey
+                    || leftRoute.ViewModelType != rightRoute.ViewModelType
+                    || leftRoute.PresenterType != rightRoute.PresenterType)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
     }
 }

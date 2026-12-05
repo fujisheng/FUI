@@ -74,7 +74,8 @@ namespace FUI.Tests
             provider.Pending[0].Complete();
             await Task.WhenAll(a, b, c);
             Assert.That(opened, Is.EqualTo(new[] { "A", "B", "C" }));
-            Assert.That(provider.CreateAsyncCount, Is.Zero);
+            Assert.That(provider.CreateAsyncCount, Is.EqualTo(3));
+            Assert.That(provider.CreateCount, Is.Zero);
             Assert.That(provider.Leases.Select(lease => lease.View.Order), Is.Ordered);
             Assert.That(routes.Presenters.Last().FocusCount, Is.EqualTo(1));
         }
@@ -240,7 +241,8 @@ namespace FUI.Tests
             provider.Pending[1].Complete();
             provider.Pending[0].Complete();
             Assert.That(await a, Is.EqualTo(await b));
-            Assert.That(provider.CreateCount, Is.EqualTo(1));
+            Assert.That(provider.CreateAsyncCount, Is.EqualTo(1));
+            Assert.That(provider.CreateCount, Is.Zero);
             Assert.That(opened.Count, Is.EqualTo(1));
             Assert.That(provider.Pending[1].Lease.DisposeCount, Is.EqualTo(1));
         }
@@ -254,7 +256,8 @@ namespace FUI.Tests
             provider.Pending[1].Complete();
             provider.Pending[0].Complete();
             Assert.That(await a, Is.Not.EqualTo(await b));
-            Assert.That(provider.CreateCount, Is.EqualTo(2));
+            Assert.That(provider.CreateAsyncCount, Is.EqualTo(2));
+            Assert.That(provider.CreateCount, Is.Zero);
         }
 
         [Test]
@@ -269,6 +272,7 @@ namespace FUI.Tests
             provider.Pending.Single().Complete();
             Assert.That(await next, Is.Not.EqualTo(old));
             Assert.That(provider.CreateCount, Is.EqualTo(1));
+            Assert.That(provider.CreateAsyncCount, Is.Zero);
             Assert.That(provider.Pending.Single().Lease.DisposeCount, Is.EqualTo(1));
         }
 
@@ -283,7 +287,7 @@ namespace FUI.Tests
             await ExpectFailureAsync<OperationCanceledException>(b);
             Assert.That(a.IsCanceled && b.IsCanceled, Is.True);
             provider.Pending[0].Complete();
-            Assert.That(provider.CreateCount, Is.Zero);
+            Assert.That(provider.CreateCount + provider.CreateAsyncCount, Is.Zero);
             Assert.That(provider.Pending.All(pending => pending.Lease.DisposeCount == 1), Is.True);
         }
 
@@ -295,8 +299,9 @@ namespace FUI.Tests
             navigator.SetViewProvider(replacement);
             provider.Pending[0].Complete();
             await a;
-            Assert.That(provider.CreateCount, Is.EqualTo(1));
-            Assert.That(replacement.CreateCount, Is.Zero);
+            Assert.That(provider.CreateAsyncCount, Is.EqualTo(1));
+            Assert.That(provider.CreateCount, Is.Zero);
+            Assert.That(replacement.CreateCount + replacement.CreateAsyncCount, Is.Zero);
         }
 
         [TestCase(false)]
@@ -460,6 +465,30 @@ namespace FUI.Tests
             await ExpectFailureAsync<OperationCanceledException>(request);
             Assert.That(request.IsCanceled, Is.True);
             Assert.That(provider.Leases.All(lease => lease.Disposed), Is.True);
+        }
+
+        [Test]
+        public async Task DeferredCreateAsyncPreservesFifoOrderAndDisposesLateLeaseOnCancellation()
+        {
+            provider.ControlPreloads = false;
+            provider.ControlCreateAsync = true;
+            using var cancellation = new CancellationTokenSource();
+
+            var a = navigator.OpenAsync(Route("DeferredA"), cancellationToken: cancellation.Token).AsTask();
+            var b = navigator.OpenAsync(Route("DeferredB")).AsTask();
+
+            Assert.That(provider.PendingCreates.Count, Is.EqualTo(1));
+            Assert.That(opened, Is.Empty);
+
+            cancellation.Cancel();
+            provider.PendingCreates[0].Complete();
+            await ExpectFailureAsync<OperationCanceledException>(a);
+            Assert.That(provider.PendingCreates[0].CreatedLease.Disposed, Is.True);
+
+            Assert.That(provider.PendingCreates.Count, Is.EqualTo(2));
+            provider.PendingCreates[1].Complete();
+            await b;
+            Assert.That(opened, Is.EqualTo(new[] { "DeferredB" }));
         }
     }
 }

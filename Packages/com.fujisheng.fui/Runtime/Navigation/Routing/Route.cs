@@ -151,16 +151,17 @@ namespace FUI.Navigation
 
         public bool Equals(RouteDescriptor other)
         {
-            // 同一 Prefab 搭配派生 ViewModel 或不同 Presenter 时必须形成独立页面变体。
+            // 同一 Prefab 搭配派生 ViewModel、不同 Presenter 或不同策略时必须形成独立页面变体。
             return other != null
                 && AssetKey == other.AssetKey
                 && ViewModelType == other.ViewModelType
-                && PresenterType == other.PresenterType;
+                && PresenterType == other.PresenterType
+                && Equals(Settings, other.Settings);
         }
 
         public override bool Equals(object obj) => Equals(obj as RouteDescriptor);
 
-        public override int GetHashCode() => HashCode.Combine(AssetKey, ViewModelType, PresenterType);
+        public override int GetHashCode() => HashCode.Combine(AssetKey, ViewModelType, PresenterType, Settings);
 
         public override string ToString() => $"{AssetKey}<{ViewModelType.Name}, {PresenterType.Name}>";
     }

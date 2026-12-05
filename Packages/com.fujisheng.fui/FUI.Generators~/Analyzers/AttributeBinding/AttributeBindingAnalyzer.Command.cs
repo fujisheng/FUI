@@ -72,11 +72,13 @@ namespace FUI.Analyzer.AttributeBinding
             {
                 if (context.SemanticModel.GetTypeInfo(attribute).Type.IsType(typeof(FUI.Binding.CommandAttribute)))
                 {
-                    var methodParameter = method.ParameterList.Parameters
-                        .Select(parameter => context.SemanticModel.GetTypeInfo(parameter.Type).Type)
-                        .Where((type, index) => index != method.ParameterList.Parameters.Count - 1
-                            || type?.ToDisplayString() != "System.Threading.CancellationToken")
-                        .ToArray();
+                    var methodParameter = method.ParameterList == null
+                        ? System.Array.Empty<ITypeSymbol>()
+                        : method.ParameterList.Parameters
+                            .Select(parameter => context.SemanticModel.GetTypeInfo(parameter.Type).Type)
+                            .Where((type, index) => index != method.ParameterList.Parameters.Count - 1
+                                || type?.ToDisplayString() != "System.Threading.CancellationToken")
+                            .ToArray();
                     AnalyzeCommandAttribute(context, attribute, methodParameter);
                 }
             }
@@ -90,24 +92,43 @@ namespace FUI.Analyzer.AttributeBinding
         /// <param name="param"></param>
         void AnalyzeCommandAttribute(SyntaxNodeAnalysisContext context, AttributeSyntax attribute, params ITypeSymbol[] param)
         {
-            var targetPropertyTypeInfo = GetTargetPropertyTypeInfo(context, attribute, out var memberAccess);
+            ITypeSymbol targetPropertyType;
+            if (BindingInference.IsShorthandCommandAttribute(context.SemanticModel, attribute))
+            {
+                targetPropertyType = GetTargetPropertyTypeInfo(context, attribute, out _, emitMissingTargetDiagnostic: false);
+                if (targetPropertyType == null)
+                {
+                    var elementPath = FUI.Analyzer.Utility.FindFirstStringConstantArgument(context.SemanticModel, attribute);
+                    if (string.IsNullOrEmpty(elementPath))
+                    {
+                        return;
+                    }
 
-            if (targetPropertyTypeInfo == null)
+                    if (BindingInference.TryInferCommandTarget(context.Compilation, param, out _, out var inferredCommandProperty))
+                    {
+                        targetPropertyType = inferredCommandProperty.Type;
+                    }
+                    else
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(TargetMustBeNameOfRule, attribute.GetLocation()));
+                        return;
+                    }
+                }
+            }
+            else
+            {
+                targetPropertyType = GetTargetPropertyTypeInfo(context, attribute, out _);
+            }
+
+            if (targetPropertyType == null || !targetPropertyType.IsCommand(out var targetTypeArguments))
             {
                 return;
             }
 
-            var targetPropertyType = targetPropertyTypeInfo.Value.Type;
-            if(!(targetPropertyType is INamedTypeSymbol namedType))
+            var expectedArgs = targetTypeArguments.ToArray();
+            if (!CompareTypes(context.Compilation, param, expectedArgs))
             {
-                return;
-            }
-
-            //检查参数是否匹配
-            var targetTypeArguments = namedType.TypeArguments.ToArray();
-            if(!CompareTypes(param, targetTypeArguments))
-            {
-                var diagnostic = Diagnostic.Create(CommandParameterMismatchRule, attribute.GetLocation(), GetArgumentsString(targetTypeArguments), GetArgumentsString(param));
+                var diagnostic = Diagnostic.Create(CommandParameterMismatchRule, attribute.GetLocation(), GetArgumentsString(expectedArgs), GetArgumentsString(param));
                 context.ReportDiagnostic(diagnostic);
             }
         }
@@ -117,18 +138,24 @@ namespace FUI.Analyzer.AttributeBinding
             return $"({string.Join(", ", symbols.Select((symbol) => symbol.ToString()))})";
         }
 
-        bool CompareTypes(ITypeSymbol[] symbolsL, ITypeSymbol[] symbolsR)
+        bool CompareTypes(Compilation compilation, ITypeSymbol[] methodParameters, ITypeSymbol[] commandArguments)
         {
-            if (symbolsL.Length != symbolsR.Length)
+            if (methodParameters.Length != commandArguments.Length)
             {
                 return false;
             }
 
-            for (int i = 0; i < symbolsL.Length; i++)
+            for (int i = 0; i < methodParameters.Length; i++)
             {
-                var l = symbolsL[i];
-                var r = symbolsR[i];
-                if (l == null || r == null || !SymbolEqualityComparer.Default.Equals(l, r))
+                var methodParam = methodParameters[i];
+                var commandArg = commandArguments[i];
+                if (methodParam == null || commandArg == null)
+                {
+                    return false;
+                }
+
+                if (!SymbolEqualityComparer.Default.Equals(methodParam, commandArg)
+                    && !compilation.CanConvertTo(commandArg, methodParam))
                 {
                     return false;
                 }

@@ -1,3 +1,4 @@
+using System;
 using FUI.Navigation;
 using FUI.Resources;
 using FUI.Transitions;
@@ -81,6 +82,30 @@ namespace FUI.Tests
                 .Run();
 
             Assert.That(provider.CreateCount, Is.EqualTo(1));
+            manager.Shutdown();
+        }
+
+        [Test]
+        public void TickWithKeepAliveAndNonExpiredTimedCacheAllocatesZeroBytesAfterWarmup()
+        {
+            var provider = new TestViewProvider();
+            var manager = new Navigator(provider, new TestExecutionContext());
+            manager.Initialize();
+            var keepAlive = new RouteHarness().Create("TickKeepAlive", new RoutePolicy(cacheMode: CacheMode.KeepAlive));
+            var timed = new RouteHarness().Create("TickTimed", new RoutePolicy(cacheMode: CacheMode.Timed, cacheDuration: 100f));
+
+            manager.Close(manager.Open(keepAlive));
+            manager.Close(manager.Open(timed));
+            manager.Tick(0.016f);
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 64; i++)
+            {
+                manager.Tick(0.001f);
+            }
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            Assert.That(allocated, Is.Zero);
             manager.Shutdown();
         }
     }

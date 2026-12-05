@@ -1143,8 +1143,8 @@ namespace FUI.Rendering.URUI.Tests
             try
             {
                 view.Initialize();
-                var size = view.GetElement<ISizeElement>("pose").SizeValue.Value;
-                var position = view.GetElement<ILocalPositionElement>("pose").LocalPositionValue.Value;
+                var size = view.GetElement<ITransformElement>("pose").SizeValue.Value;
+                var position = view.GetElement<ITransformElement>("pose").LocalPositionValue.Value;
                 Assert.That(size.x, Is.EqualTo(80).Within(.01), "hasLayout=" + scope.Root.Q(className: "projection-author").HasLayout + " nativeWidth=" + scope.Root.Q(className: "projection-author").Layout.width);
                 Assert.That(size.y, Is.EqualTo(24).Within(.01));
                 Assert.That(position.x, Is.EqualTo(-150).Within(.01));
@@ -1184,8 +1184,8 @@ namespace FUI.Rendering.URUI.Tests
                 view.Initialize();
                 recorder.Stop();
                 Assert.That(recorder.Valid && !recorder.WrappedAround, Is.True);
-                var size = view.GetElement<ISizeElement>("pose").SizeValue.Value;
-                var position = view.GetElement<ILocalPositionElement>("pose").LocalPositionValue.Value;
+                var size = view.GetElement<ITransformElement>("pose").SizeValue.Value;
+                var position = view.GetElement<ITransformElement>("pose").LocalPositionValue.Value;
                 Assert.That(size.x, Is.EqualTo(80).Within(.01));
                 Assert.That(size.y, Is.EqualTo(24).Within(.01));
                 Assert.That(position.x, Is.EqualTo(-150).Within(.01));
@@ -1360,7 +1360,7 @@ view.Destroy();
             scope.LoadFragment(global::UnityEngine.Resources.Load<TextAsset>("URUI/Tests/AuthoredProjection").text);
             var view = new View("round-trip", scope, new[] { ElementBinding.For("pose", ".projection-author", (node, key) => new ElementAdapter(node, key)) });
             view.Initialize();
-            var adapter = (ElementAdapter)view.GetElement<ILocalPositionElement>("pose");
+            var adapter = (ElementAdapter)view.GetElement<ITransformElement>("pose");
             var node = adapter.Element;
             adapter.LocalPositionValue.OnValueChanged += (_, value) => adapter.LocalPositionValue.Value = value;
             var before = node.Style.Get("margin-left");
@@ -1480,10 +1480,10 @@ view.Destroy();
             var item = parent[0];
             var type = typeof(ElementAdapter).Assembly.GetType("FUI.Rendering.URUI.ScreenPositionElement");
             Assert.IsNotNull(type, "缺少通用屏幕位置投影适配。");
-            var projection = (IScreenPositionElement)System.Activator.CreateInstance(type, item, "position");
+            var projection = (ITransformElement)System.Activator.CreateInstance(type, item, "position");
             using var lifetime = (System.IDisposable)projection;
             using var spatial = new ElementAdapter(item, "pose");
-            var local = spatial as ILocalQuaternionRotationElement;
+            var local = spatial as ITransformElement;
             Assert.IsNotNull(local);
             yield return null;
             yield return null;

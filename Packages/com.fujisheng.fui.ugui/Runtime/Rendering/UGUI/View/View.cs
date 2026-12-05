@@ -1,6 +1,9 @@
 using FUI.Binding;
+using FUI.Transitions;
 
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 using System;
 using System.Collections.Generic;
@@ -11,8 +14,45 @@ namespace FUI.Rendering.UGUI
     /// 适用于UGUI的view基类
     /// </summary>
     [DisallowMultipleComponent]
-    public partial class View : MonoBehaviour, IView, IViewInputScope, IExternalValueSynchronizationHost
+    public partial class View :
+        MonoBehaviour,
+        IView,
+        IViewPreparation,
+        IViewUpdate,
+        IViewInputFocus,
+        IViewInputScope,
+        IViewContentLifecycle,
+        IExternalValueSynchronizationHost,
+        IViewTransitionSource
     {
+        /// <summary>
+        /// 合并一次绑定与展示器启用过程中的更新，并在最外层结束时完成待同步的外部值刷新。
+        /// </summary>
+        sealed class UpdateScope : IDisposable
+        {
+            View owner;
+
+            public UpdateScope(View owner)
+            {
+                this.owner = owner;
+            }
+
+            public void Dispose()
+            {
+                if (owner == null)
+                {
+                    return;
+                }
+
+                var current = owner;
+                owner = null;
+                current.EndUpdate();
+            }
+        }
+
+        [SerializeField]
+        Selectable initialFocusTarget;
+
         /// <summary>
         /// 资源加载器
         /// </summary>
@@ -22,9 +62,47 @@ namespace FUI.Rendering.UGUI
         readonly List<IExternalValueSource> externalValueSources = new List<IExternalValueSource>();
         bool externalSyncSubscribed;
         bool initialized;
+        bool releasing;
+        bool destroyed;
+        int updateDepth;
+        bool pendingExternalSync;
+        bool pendingFocusInput;
+        int pendingLayer = int.MinValue;
+        int pendingOrder = int.MinValue;
+        bool? pendingVisible;
+        bool? pendingInteractable;
+        GameObject lastFocusedGameObject;
         PageInputRaycaster pageInput;
 
         public bool ExternalValueSynchronizationEnabled { get; set; }
+
+        /// <summary>
+        /// 获取或设置视图获得焦点时优先选中的默认控件。
+        /// </summary>
+        public Selectable InitialFocusTarget
+        {
+            get => initialFocusTarget;
+            set => initialFocusTarget = value;
+        }
+
+        /// <summary>
+        /// 获取或设置视图提供的入场过渡效果。
+        /// </summary>
+        public ITransition EnterTransition { get; set; }
+
+        /// <summary>
+        /// 获取或设置视图提供的退场过渡效果。
+        /// </summary>
+        public ITransition ExitTransition { get; set; }
+
+        /// <inheritdoc />
+        public bool IsContentAvailable => initialized && !releasing && this != null && gameObject != null;
+
+        /// <inheritdoc />
+        public event Action ContentUnavailable;
+
+        /// <inheritdoc />
+        public event Action ContentAvailable;
 
         #region IView
         string viewName;
@@ -54,8 +132,15 @@ namespace FUI.Rendering.UGUI
         /// </summary>
         int IView.Layer
         {
-            get { return Layer.Value; }
-            set { Layer.Value = value; }
+            get { return Layer != null ? Layer.Value : pendingLayer; }
+            set
+            {
+                pendingLayer = value;
+                if (Layer != null)
+                {
+                    Layer.Value = value;
+                }
+            }
         }
 
         /// <summary>
@@ -68,8 +153,15 @@ namespace FUI.Rendering.UGUI
         /// </summary>
         int IView.Order
         {
-            get { return Order.Value; }
-            set { Order.Value = value; }
+            get { return Order != null ? Order.Value : pendingOrder; }
+            set
+            {
+                pendingOrder = value;
+                if (Order != null)
+                {
+                    Order.Value = value;
+                }
+            }
         }
 
         /// <summary>
@@ -87,8 +179,19 @@ namespace FUI.Rendering.UGUI
         /// </summary>
         bool IView.Visible
         {
-            get { return Visible.Value; }
-            set { Visible.Value = value; }
+            get { return Visible != null ? Visible.Value : (pendingVisible ?? IsVisible()); }
+            set
+            {
+                pendingVisible = value;
+                if (Visible != null)
+                {
+                    Visible.Value = value;
+                }
+                else if (this != null && gameObject != null)
+                {
+                    gameObject.SetActive(value);
+                }
+            }
         }
 
         /// <summary>
@@ -96,8 +199,15 @@ namespace FUI.Rendering.UGUI
         /// </summary>
         bool IView.Interactable
         {
-            get { return Interactable.Value; }
-            set { Interactable.Value = value; }
+            get { return Interactable != null ? Interactable.Value : (pendingInteractable ?? true); }
+            set
+            {
+                pendingInteractable = value;
+                if (Interactable != null)
+                {
+                    Interactable.Value = value;
+                }
+            }
         }
 
         /// <summary>
@@ -122,10 +232,16 @@ namespace FUI.Rendering.UGUI
                 return;
             }
 
+            if (!visible)
+            {
+                RememberInputFocus();
+            }
+
             this.gameObject.SetActive(visible);
             if (visible)
             {
                 pageInput?.CancelCoveredInput();
+                TryApplyInputFocus();
             }
         }
 
@@ -185,6 +301,11 @@ namespace FUI.Rendering.UGUI
                 return;
             }
 
+            if (!interactable)
+            {
+                RememberInputFocus();
+            }
+
             if (pageInput)
             {
                 pageInput.SetInputEnabled(interactable);
@@ -192,6 +313,11 @@ namespace FUI.Rendering.UGUI
             else if (gameObject.TryGetComponent<CanvasGroup>(out var canvasGroup))
             {
                 canvasGroup.blocksRaycasts = interactable;
+            }
+
+            if (interactable)
+            {
+                TryApplyInputFocus();
             }
         }
 
@@ -206,6 +332,118 @@ namespace FUI.Rendering.UGUI
             }
         }
 
+        void IViewInputFocus.FocusInput()
+        {
+            if (destroyed || releasing || this == null || gameObject == null)
+            {
+                return;
+            }
+
+            pendingFocusInput = true;
+            TryApplyInputFocus();
+        }
+
+        void RememberInputFocus()
+        {
+            if (this == null || gameObject == null)
+            {
+                return;
+            }
+
+            var eventSystem = EventSystem.current;
+            if (eventSystem == null)
+            {
+                return;
+            }
+
+            var selected = eventSystem.currentSelectedGameObject;
+            if (selected != null && selected.transform.IsChildOf(transform))
+            {
+                lastFocusedGameObject = selected;
+            }
+        }
+
+        void TryApplyInputFocus()
+        {
+            if (!pendingFocusInput || !initialized || releasing || this == null || gameObject == null)
+            {
+                return;
+            }
+
+            if (Visible == null || !Visible.Value || Interactable == null || !Interactable.Value || !gameObject.activeInHierarchy)
+            {
+                return;
+            }
+
+            var eventSystem = EventSystem.current;
+            if (eventSystem == null)
+            {
+                return;
+            }
+
+            var target = ResolveFocusTarget();
+            if (target == null)
+            {
+                return;
+            }
+
+            if (eventSystem.currentSelectedGameObject != target)
+            {
+                eventSystem.SetSelectedGameObject(target);
+            }
+
+            pendingFocusInput = false;
+        }
+
+        GameObject ResolveFocusTarget()
+        {
+            if (lastFocusedGameObject != null
+                && lastFocusedGameObject.activeInHierarchy
+                && lastFocusedGameObject.transform.IsChildOf(transform)
+                && IsSelectableTargetAvailable(lastFocusedGameObject))
+            {
+                return lastFocusedGameObject;
+            }
+
+            if (initialFocusTarget != null
+                && initialFocusTarget.IsActive()
+                && initialFocusTarget.IsInteractable()
+                && initialFocusTarget.transform.IsChildOf(transform))
+            {
+                return initialFocusTarget.gameObject;
+            }
+
+            var selectables = gameObject.GetComponentsInChildren<Selectable>(false);
+            GameObject fallback = null;
+            for (var index = 0; index < selectables.Length; index++)
+            {
+                var selectable = selectables[index];
+                if (selectable == null || !selectable.IsActive() || !selectable.IsInteractable())
+                {
+                    continue;
+                }
+
+                if (selectable.navigation.mode != UnityEngine.UI.Navigation.Mode.None)
+                {
+                    return selectable.gameObject;
+                }
+
+                fallback ??= selectable.gameObject;
+            }
+
+            return fallback;
+        }
+
+        static bool IsSelectableTargetAvailable(GameObject candidate)
+        {
+            if (!candidate.TryGetComponent<Selectable>(out var selectable))
+            {
+                return true;
+            }
+
+            return selectable.IsActive() && selectable.IsInteractable();
+        }
+
         /// <summary>
         /// 设置资源加载器
         /// </summary>
@@ -215,24 +453,67 @@ namespace FUI.Rendering.UGUI
             this.assetLoader = assetLoader;
         }
 
+        void IViewPreparation.PrepareForBinding()
+        {
+            ((IView)this).Initialize();
+        }
+
+        IDisposable IViewUpdate.BeginUpdate()
+        {
+            updateDepth++;
+            return new UpdateScope(this);
+        }
+
+        void EndUpdate()
+        {
+            if (updateDepth <= 0)
+            {
+                return;
+            }
+
+            updateDepth--;
+            if (updateDepth == 0 && pendingExternalSync)
+            {
+                pendingExternalSync = false;
+                SynchronizeExternalValues();
+            }
+        }
+
         /// <summary>
         /// 初始化View
         /// </summary>
         void IView.Initialize()
         {
-            if (initialized)
+            if (destroyed)
+            {
+                throw new ObjectDisposedException(nameof(View));
+            }
+
+            if (initialized || releasing)
             {
                 return;
             }
 
-            Layer = new BindableProperty<int>(int.MinValue, SetLayer);
-            Visible = new BindableProperty<bool>(IsVisible(), SetVisible);
-            Order = new BindableProperty<int>(int.MinValue, SetOrder);
-            Interactable = new BindableProperty<bool>(true, SetInteractable);
+            Layer = new BindableProperty<int>(pendingLayer, SetLayer);
+            Visible = new BindableProperty<bool>(pendingVisible ?? IsVisible(), SetVisible);
+            Order = new BindableProperty<int>(pendingOrder, SetOrder);
+            Interactable = new BindableProperty<bool>(pendingInteractable ?? true, SetInteractable);
             try
             {
                 InitializeElements();
                 initialized = true;
+                if (pendingLayer != int.MinValue || pendingOrder != int.MinValue)
+                {
+                    UpdateSortingOrder();
+                }
+
+                if (pendingInteractable.HasValue && !pendingInteractable.Value)
+                {
+                    SetInteractable(true, false);
+                }
+
+                TryApplyInputFocus();
+                ContentAvailable?.Invoke();
             }
             catch
             {
@@ -246,15 +527,38 @@ namespace FUI.Rendering.UGUI
         /// </summary>
         void IView.Destroy()
         {
-            if (!initialized || this == null || gameObject == null)
+            if (destroyed || releasing || this == null || gameObject == null)
             {
                 return;
             }
 
+            destroyed = true;
             var currentAssetLoader = assetLoader;
-            Release();
+            if (initialized)
+            {
+                Release();
+            }
+            else
+            {
+                assetLoader = null;
+                excludedElement = null;
+            }
+
+            ContentUnavailable = null;
+            ContentAvailable = null;
             currentAssetLoader?.DestroyGameObject(gameObject);
             currentAssetLoader?.Release();
+        }
+
+        void OnDestroy()
+        {
+            destroyed = true;
+            if (initialized && !releasing)
+            {
+                Release();
+            }
+            ContentUnavailable = null;
+            ContentAvailable = null;
         }
 
         /// <summary>
@@ -262,21 +566,50 @@ namespace FUI.Rendering.UGUI
         /// </summary>
         internal virtual void Release()
         {
-            if (pageInput)
+            if (!initialized && !releasing)
             {
-                pageInput.SetInputEnabled(false);
+                return;
             }
-            ClearExternalValueSources();
-            RemoveAllElements();
 
-            Visible?.Dispose();
-            Layer?.Dispose();
-            Order?.Dispose();
-            Interactable?.Dispose();
+            var wasAvailable = initialized && !releasing;
+            releasing = true;
+            try
+            {
+                if (wasAvailable)
+                {
+                    ContentUnavailable?.Invoke();
+                }
 
-            assetLoader = null;
-            excludedElement = null;
-            initialized = false;
+                if (pageInput)
+                {
+                    pageInput.SetInputEnabled(false);
+                }
+                ClearExternalValueSources();
+                RemoveAllElements();
+
+                Visible?.Dispose();
+                Layer?.Dispose();
+                Order?.Dispose();
+                Interactable?.Dispose();
+
+                assetLoader = null;
+                excludedElement = null;
+                lastFocusedGameObject = null;
+                pendingFocusInput = false;
+                pendingExternalSync = false;
+                pendingLayer = int.MinValue;
+                pendingOrder = int.MinValue;
+                pendingVisible = null;
+                pendingInteractable = null;
+                updateDepth = 0;
+                EnterTransition = null;
+                ExitTransition = null;
+                initialized = false;
+            }
+            finally
+            {
+                releasing = false;
+            }
         }
 
         public void SetExternalValueSources(IReadOnlyList<IExternalValueSource> sources)
@@ -315,8 +648,14 @@ namespace FUI.Rendering.UGUI
         void SynchronizeExternalValues()
         {
             // Covered、Cached、Unbound 页面通过该开关停止轮询；inactive 是额外保护。
-            if (!ExternalValueSynchronizationEnabled || this == null || !gameObject.activeInHierarchy)
+            if (!initialized || releasing || !ExternalValueSynchronizationEnabled || this == null || gameObject == null || !gameObject.activeInHierarchy)
             {
+                return;
+            }
+
+            if (updateDepth > 0)
+            {
+                pendingExternalSync = true;
                 return;
             }
 

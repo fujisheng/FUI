@@ -23,6 +23,11 @@ namespace FUI.Rendering.UGUI.Elements
         public BindableProperty<IReadOnlyObservableList<ObservableObject>> ItemsSource { get; private set; }
 
         /// <summary>
+        /// 请求定位到指定数据索引；不支持虚拟化定位的列表为 null。
+        /// </summary>
+        public virtual BindableProperty<ItemScrollRequest?> ScrollRequest => null;
+
+        /// <summary>
         /// 当前选中索引。
         /// </summary>
         public BindableProperty<int> SelectedIndex { get; private set; }

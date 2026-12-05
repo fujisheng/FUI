@@ -56,7 +56,7 @@ public sealed class MyComponentElement : ComponentElement<MyComponent>
 公共绑定只依赖抽象 Element：
 
 ```csharp
-[Bind("Title", nameof(TextElement.Content))]
+[Bind("Title", nameof(ITextElement.Text))]
 public string Title { get; set; }
 ```
 
@@ -95,7 +95,7 @@ Sprite、Texture、Material 和动态 View 使用事务式 Lease 切换：先加
 
 ## 列表
 
-两端的 `IListView` 通过 `ItemsSource` 接收数据。`ItemsSource = null` 等价于 Reset。用 `IScrollableListView.ScrollRequest` 绑定数据索引和请求序号，可在相同索引重复定位。
+两端的 `IListView` 通过 `ItemsSource` 接收数据。`ItemsSource = null` 等价于 Reset。用 `IListView.ScrollRequest` 绑定数据索引和请求序号，可在相同索引重复定位。
 
 - `RecyclingListElement`：按历史最大数量创建并复用实例。
 - `SlotListElement`：绑定已有固定子节点，超出容量的项目隐藏。

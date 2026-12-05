@@ -1,5 +1,4 @@
 using System;
-using FUI.RedDot.UGUI;
 using UnityEditor;
 using UnityEngine;
 

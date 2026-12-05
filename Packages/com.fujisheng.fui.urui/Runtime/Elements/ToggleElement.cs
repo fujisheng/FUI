@@ -3,7 +3,7 @@ using FUI.Rendering;
 
 namespace FUI.Rendering.URUI
 {
-    public class ToggleElement : ValueElement<bool>, IToggleElement, IBoolValueElement
+    public class ToggleElement : ValueElement<bool>, IToggleElement
     {
         readonly global::URUI.Controls.ToggleVisual visual;
         public ToggleElement(global::URUI.Elements.Element element, string name) : this(element, name, null) { }

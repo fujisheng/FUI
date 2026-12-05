@@ -12,7 +12,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 保留隐藏作者模板，为独立绑定实例提供受控创建和所有权释放。
     /// </summary>
-    public sealed class ProjectionTemplateElement : ElementAdapter, IProjectionTemplateElement, IListView, IProjectionLayoutElement, IExternalValueSource
+    public sealed class ProjectionTemplateElement : ElementAdapter, IProjectionTemplateElement, IListView, IExternalValueSource
     {
         readonly Dictionary<ViewInstance, View> instances = new Dictionary<ViewInstance, View>(ViewInstance.IdentityComparer.Instance);
         readonly Func<ViewScope, View> factory;
@@ -43,6 +43,8 @@ namespace FUI.Rendering.URUI
         }
 
         public BindableProperty<IReadOnlyObservableList<ObservableObject>> ItemsSource => Collection.ItemsSource;
+        /// <summary>投射原型列表不支持滚动定位，返回 null。</summary>
+        public BindableProperty<ItemScrollRequest?> ScrollRequest => null;
 
         public BindableProperty<ProjectionLayout> LayoutValue =>
             layoutValue ??= new BindableProperty<ProjectionLayout>(ReadLayout());

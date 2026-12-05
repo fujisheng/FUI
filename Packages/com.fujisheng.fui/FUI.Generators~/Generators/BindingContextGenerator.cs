@@ -35,10 +35,11 @@ namespace FUI.Generators
             var bindingBuilder = new StringBuilder();
             var synchronizationBuilder = new StringBuilder();
             var unbindingBuilder = new StringBuilder();
-            HashSet<string> converterTypes = new HashSet<string>();
+            var converterTypes = new Dictionary<string, bool>();
 
             var functionBuilder = new StringBuilder();
             var elementFieldsBuilder = new StringBuilder();
+            var delegateFieldsBuilder = new StringBuilder();
             var cacheElementsBuilder = new StringBuilder();
             var clearElementsBuilder = new StringBuilder();
             // 每个绑定目标在 Binding 时只查询一次，后续属性和 Command 回调直接访问强类型字段。
@@ -52,25 +53,35 @@ namespace FUI.Generators
                 var fieldName = GetElementFieldName(target.path, target.type);
                 elementFieldsBuilder.AppendLine($"        {target.type} {fieldName};");
                 // 兼容 View 可以只提供自身需要的 Element 子集；完整性由默认 Route 的 Validator 检查。
-                cacheElementsBuilder.AppendLine($"            this.{fieldName} = FUI.Rendering.ViewExtensions.TryGetElement<{target.type}>(this.View, @\"{target.path}\");");
+                cacheElementsBuilder.AppendLine($"            this.{fieldName} = FUI.Rendering.ViewExtensions.TryGetElement<{target.type}>(this.View, @\"{EscapeVerbatim(target.path)}\");");
                 clearElementsBuilder.AppendLine($"            this.{fieldName} = null;");
             }
 
-            // 只有反向绑定且无法事件通知的 Transform/RectTransform 属性才加入外部值同步。
+            // 只有反向绑定且无法事件通知的 [ExternalValue] / 空间属性才加入外部值同步，并缓存复用数组实例。
             var externalFields = bindingInfo.properties
-                .Where(property => property.bindingMode.HasFlag(BindingMode.OneWayToSource) && IsExternalValueProperty(property.targetInfo.propertyName))
+                .Where(property => property.bindingMode.HasFlag(BindingMode.OneWayToSource)
+                    && (property.targetInfo.isExternalValue || IsLegacyExternalValueProperty(property.targetInfo.propertyName)))
                 .Select(property => GetElementFieldName(property.targetInfo.path, property.targetInfo.type))
                 .Distinct()
                 .ToArray();
             var externalSources = string.Empty;
+            var clearExternalSources = string.Empty;
             if (externalFields.Length > 0)
             {
-                var sources = string.Join(", ", externalFields.Select(field => $"this.{field} as FUI.Rendering.IExternalValueSource"));
-                externalSources = $@"
-            if (this.View is FUI.Rendering.IExternalValueSynchronizationHost externalHost)
-            {{
-                externalHost.SetExternalValueSources(new FUI.Rendering.IExternalValueSource[] {{ {sources} }});
-            }}";
+                delegateFieldsBuilder.AppendLine("        FUI.Rendering.IExternalValueSource[] _externalSources;");
+                var assignBuilder = new StringBuilder();
+                assignBuilder.AppendLine();
+                assignBuilder.AppendLine($"            this._externalSources ??= new FUI.Rendering.IExternalValueSource[{externalFields.Length}];");
+                for (var i = 0; i < externalFields.Length; i++)
+                {
+                    assignBuilder.AppendLine($"            this._externalSources[{i}] = this.{externalFields[i]} as FUI.Rendering.IExternalValueSource;");
+                }
+                assignBuilder.AppendLine("            if (this.View is FUI.Rendering.IExternalValueSynchronizationHost externalHost)");
+                assignBuilder.AppendLine("            {");
+                assignBuilder.AppendLine("                externalHost.SetExternalValueSources(this._externalSources);");
+                assignBuilder.Append("            }");
+                externalSources = assignBuilder.ToString();
+                clearExternalSources = "\n            if (this._externalSources != null) { System.Array.Clear(this._externalSources, 0, this._externalSources.Length); }";
             }
 
             //为每个属性生成对应的委托 并添加绑定代码和解绑代码
@@ -78,7 +89,7 @@ namespace FUI.Generators
             {
                 if (property.bindingMode.HasFlag(BindingMode.OneWay))
                 {
-                    BuildNormalPropertyBinding(bindingInfo, property, ref functionBuilder, ref bindingBuilder, ref unbindingBuilder);
+                    BuildNormalPropertyBinding(bindingInfo, property, ref delegateFieldsBuilder, ref functionBuilder, ref bindingBuilder, ref unbindingBuilder);
                     var propertyTargetUniqueName = GetPropertyTargetUniqueName(bindingInfo, property);
                     synchronizationBuilder.AppendLine(
                         $"            PropertyChanged__{propertyTargetUniqueName}(this.vm, this.vm.{property.propertyInfo.name}, this.vm.{property.propertyInfo.name});");
@@ -95,35 +106,42 @@ namespace FUI.Generators
                 //如果是双向绑定需要构建从View到ViewModel的绑定
                 if (property.bindingMode.HasFlag(BindingMode.OneWayToSource))
                 {
-                    BuildV2VMBinding(bindingInfo, property, ref bindingBuilder, ref unbindingBuilder, ref functionBuilder);
+                    BuildV2VMBinding(bindingInfo, property, ref delegateFieldsBuilder, ref bindingBuilder, ref unbindingBuilder, ref functionBuilder);
                     BuildV2VMInit(bindingInfo, property, ref bindingBuilder, ref functionBuilder);
                 }
 
                 //如果有转换器则需要记录以便生成转换器构造代码
-                if (property.converterInfo != null)
+                if (property.converterInfo != null && !string.IsNullOrEmpty(property.converterInfo.type))
                 {
-                    converterTypes.Add(property.converterInfo.type);
+                    if (converterTypes.TryGetValue(property.converterInfo.type, out var existingStateless))
+                    {
+                        converterTypes[property.converterInfo.type] = existingStateless && property.converterInfo.isStateless;
+                    }
+                    else
+                    {
+                        converterTypes[property.converterInfo.type] = property.converterInfo.isStateless;
+                    }
                 }
             }
 
             //为命令生成绑定和解绑代码
             foreach (var command in bindingInfo.commands)
             {
-                BuildCommandBinding(bindingInfo, command, ref bindingBuilder, ref unbindingBuilder, ref functionBuilder);
+                BuildCommandBinding(bindingInfo, command, ref delegateFieldsBuilder, ref bindingBuilder, ref unbindingBuilder, ref functionBuilder);
             }
 
             //生成所有的转换器构造代码
             var convertersBuilder = new StringBuilder();
             BuildConverterCostructor(converterTypes, ref convertersBuilder);
 
-
             //组装所有的绑定代码
             var code = BuildContextCode(
                 bindingInfo,
                 convertersBuilder.ToString(),
-                elementFieldsBuilder.ToString(),
+                elementFieldsBuilder.ToString() + delegateFieldsBuilder.ToString(),
                 cacheElementsBuilder.ToString(),
                 externalSources,
+                clearExternalSources,
                 clearElementsBuilder.ToString(),
                 bindingBuilder.ToString(),
                 synchronizationBuilder.ToString(),
@@ -134,11 +152,11 @@ namespace FUI.Generators
             code = Utility.FormatCode(code);
 
             var viewNameFormat = string.IsNullOrEmpty(bindingInfo.viewName) ? "Empty" : bindingInfo.viewName;
-            var fileName = $"{bindingInfo.viewModelType}.{viewNameFormat}.BindingContext.g";
+            var fileName = $"{Utility.SanitizeFileHint(bindingInfo.viewModelType)}.{Utility.SanitizeFileHint(viewNameFormat)}.BindingContext.g";
             context.AddSource(fileName, code);
         }
 
-        static bool IsExternalValueProperty(string propertyName)
+        internal static bool IsLegacyExternalValueProperty(string propertyName)
         {
             return propertyName == "RotationValue"
                 || propertyName == "WorldPositionValue"
@@ -163,6 +181,7 @@ namespace FUI.Generators
 
         //构建普通属性绑定
         void BuildNormalPropertyBinding(BindingManifest bindingContext, PropertyBindingDescriptor property,
+            ref StringBuilder delegateFieldsBuilder,
             ref StringBuilder functionBuilder,
             ref StringBuilder bindingItemsBuilder,
             ref StringBuilder unbindingItemsBuilder)
@@ -182,15 +201,18 @@ namespace FUI.Generators
             //为属性生成对应的绑定方法
             var propertyTargetUniqueName = GetPropertyTargetUniqueName(bindingContext, property);
             var propertyChangedFunctionName = $"PropertyChanged__{propertyTargetUniqueName}";
+            var cachedFieldName = $"_propHandler__{propertyTargetUniqueName}";
+
+            delegateFieldsBuilder.AppendLine($"        FUI.Binding.PropertyChangedHandler<{property.propertyInfo.type}> {cachedFieldName};");
 
             //构建属性绑定代码
             functionBuilder.AppendLine(BuildPropertyChangedFunctionCode(propertyChangedFunctionName, convert, listBinding, property));
 
-            //生成属性绑定代码
-            bindingItemsBuilder.AppendLine($"this.vm.{delegateName} += {propertyChangedFunctionName};");
+            //生成属性绑定代码（缓存委托字段避免重绑分配）
+            bindingItemsBuilder.AppendLine($"this.vm.{delegateName} += (this.{cachedFieldName} ??= this.{propertyChangedFunctionName});");
 
             //生成属性解绑代码
-            unbindingItemsBuilder.AppendLine($"this.vm.{delegateName} -= {propertyChangedFunctionName};");
+            unbindingItemsBuilder.AppendLine($"if (this.{cachedFieldName} != null) this.vm.{delegateName} -= this.{cachedFieldName};");
         }
 
         /// <summary>
@@ -211,27 +233,24 @@ namespace FUI.Generators
             return convertBuilder.ToString();
         }
 
-        //构造所有的转换器构造代码
-        void BuildConverterCostructor(HashSet<string> converterTypes, ref StringBuilder convertersBuilder)
+        //构造所有的转换器构造代码（无状态转换器以 static readonly 跨实例共享）
+        void BuildConverterCostructor(Dictionary<string, bool> converterTypes, ref StringBuilder convertersBuilder)
         {
-            foreach (var converterType in converterTypes)
+            foreach (var pair in converterTypes)
             {
-                if (string.IsNullOrEmpty(converterType))
+                if (string.IsNullOrEmpty(pair.Key))
                 {
                     continue;
                 }
-                convertersBuilder.AppendLine($"{converterType} {converterType.ToCSharpIdentifier()} = new {converterType}();");
+                var modifier = pair.Value ? "static readonly" : "readonly";
+                convertersBuilder.AppendLine($"{modifier} {pair.Key} {pair.Key.ToCSharpIdentifier()} = new {pair.Key}();");
             }
         }
 
-        /// <summary>
-        /// 生成从View到ViewModel的绑定代码和解绑代码
-        /// </summary>
-        /// <param name="property">绑定配置</param>
-        /// <param name="bindingItemBuilder">绑定代码构建器</param>
-        /// <param name="unbindingItemBuilder">解绑代码构建器</param>
-        /// <param name="functionBuilder">方法构建器</param>
+        static string EscapeVerbatim(string value) => value?.Replace("\"", "\"\"") ?? string.Empty;
+
         void BuildV2VMBinding(BindingManifest contextInfo, PropertyBindingDescriptor property,
+            ref StringBuilder delegateFieldsBuilder,
             ref StringBuilder bindingItemBuilder,
             ref StringBuilder unbindingItemBuilder,
             ref StringBuilder functionBuilder)
@@ -239,16 +258,19 @@ namespace FUI.Generators
             var propertyTargetUniqueName = GetPropertyTargetUniqueName(contextInfo, property);
             var bindingFunctionName = $"BindingV2VM__{propertyTargetUniqueName}";
             var unbindingFunctionName = $"UnbindingV2VM__{propertyTargetUniqueName}";
+            var cachedFieldName = $"_v2vmHandler__{propertyTargetUniqueName}";
             bindingItemBuilder.AppendLine($"{bindingFunctionName}();");
             unbindingItemBuilder.AppendLine($"{unbindingFunctionName}();");
+
+            delegateFieldsBuilder.AppendLine($"        FUI.Binding.ValueChangedHandler<{property.targetInfo.propertyValueType}> {cachedFieldName};");
 
             var invocationName = $"V2VMInvocation__{propertyTargetUniqueName}";
 
             var convert = BuildConvertBack(contextInfo.viewModelType, property, "@newValue");
             var invocation = BuildV2VMInvocationFunctionCode(contextInfo, property, invocationName, convert);
 
-            var bindingOperate = BuildV2VMBindingOperateCode(invocationName, property);
-            var unbindingOperate = BuildV2VMUnbindingOperateCode(invocationName, property);
+            var bindingOperate = BuildV2VMBindingOperateCode(invocationName, cachedFieldName, property);
+            var unbindingOperate = BuildV2VMUnbindingOperateCode(cachedFieldName, property);
 
             functionBuilder.AppendLine(BuildV2VMBindingFunctionCode(contextInfo, property, invocation, bindingFunctionName, bindingOperate));
             functionBuilder.AppendLine(BuildV2VMBindingFunctionCode(contextInfo, property, string.Empty, unbindingFunctionName, unbindingOperate));
@@ -299,6 +321,7 @@ namespace FUI.Generators
         /// <param name="unbindingItemBuilder">解绑代码构建器</param>
         /// <param name="functionBuilder">方法构建器</param>
         void BuildCommandBinding(BindingManifest contextInfo, CommandBindingDescriptor command,
+            ref StringBuilder delegateFieldsBuilder,
             ref StringBuilder bindingItemBuilder,
             ref StringBuilder unbindingItemBuilder,
             ref StringBuilder functionBuilder)
@@ -307,20 +330,24 @@ namespace FUI.Generators
             var bindingFunctionName = $"BindingCommand__{commandTargetUniqueName}";
             var unbindingFunctionName = $"UnbindingCommand__{commandTargetUniqueName}";
             var commandHandlerName = $"CommandHandler__{commandTargetUniqueName}";
+            var cachedFieldName = $"_cmdHandler__{commandTargetUniqueName}";
+            var actionType = command.commandInfo.parameters.Count == 0
+                ? "System.Action"
+                : $"System.Action<{string.Join(", ", command.commandInfo.parameters)}>";
+            delegateFieldsBuilder.AppendLine($"        {actionType} {cachedFieldName};");
+
             var isAsync = command.commandInfo.returnType == "System.Threading.Tasks.Task"
                 || command.commandInfo.returnType == "System.Threading.Tasks.ValueTask";
-            var listener = isAsync ? commandHandlerName : $"this.vm.{command.commandInfo.name}";
 
             bindingItemBuilder.AppendLine($"{bindingFunctionName}();");
             unbindingItemBuilder.AppendLine($"{unbindingFunctionName}();");
 
-            var bindingOperate = BuildCommandBindingOperateCode(contextInfo, command, listener);
-            var unbindingOperate = BuildCommandUnbindingOperateCode(contextInfo, command, listener);
+            var bindingOperate = BuildCommandBindingOperateCode(contextInfo, command, cachedFieldName, commandHandlerName);
+            var unbindingOperate = BuildCommandUnbindingOperateCode(contextInfo, command, cachedFieldName);
 
-            if (isAsync)
-            {
-                functionBuilder.AppendLine(BuildAsyncCommandHandlerFunctionCode(command, commandHandlerName));
-            }
+            functionBuilder.AppendLine(isAsync
+                ? BuildAsyncCommandHandlerFunctionCode(command, commandHandlerName)
+                : BuildSyncCommandHandlerFunctionCode(command, commandHandlerName));
 
             functionBuilder.AppendLine(BuildCommandBindingFunctionCode(contextInfo, command, bindingFunctionName, bindingOperate));
             functionBuilder.AppendLine(BuildCommandBindingFunctionCode(contextInfo, command, unbindingFunctionName, unbindingOperate));

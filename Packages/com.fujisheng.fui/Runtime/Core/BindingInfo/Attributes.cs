@@ -110,6 +110,20 @@ namespace FUI.Binding
         public BindingMode Mode { get; }
 
         /// <summary>
+        /// 使用类型推导的目标属性，绑定一个 ViewModel 成员到 View 的指定 Element。
+        /// </summary>
+        /// <param name="target">目标 Element 路径或 Id。</param>
+        /// <param name="converterType">可选值转换器类型。</param>
+        /// <param name="bindingMode">绑定方向。</param>
+        public BindAttribute(string target, Type converterType = null, BindingMode bindingMode = BindingMode.OneWay)
+        {
+            Target = target;
+            PropertyName = null;
+            ConverterType = converterType;
+            Mode = bindingMode;
+        }
+
+        /// <summary>
         /// 绑定一个属性到View的某个属性
         /// </summary>
         /// <param name="target">目标View名</param>
@@ -152,6 +166,16 @@ namespace FUI.Binding
         public string Target { get; }
         public string CommandName { get; }
 
+        /// <summary>
+        /// 使用方法或事件的参数签名自动推导目标命令，将成员绑定到指定 Element。
+        /// </summary>
+        /// <param name="target">目标 Element 路径或 Id。</param>
+        public CommandAttribute(string target)
+        {
+            Target = target;
+            CommandName = null;
+        }
+
         public CommandAttribute(string target, string commandName)
         {
             Target = target;
@@ -160,17 +184,10 @@ namespace FUI.Binding
     }
 
     /// <summary>
-    /// 标记某个方法为属性变更通知方法
+    /// 标记由外部系统修改、需要在反向绑定期间轮询同步的元素属性。
     /// </summary>
-    [AttributeUsage(AttributeTargets.Method, AllowMultiple = true, Inherited = true)]
-    public sealed class OnChangedAttribute : Attribute
-    {
-        public string PropertyName { get; }
-        public OnChangedAttribute(string propertyName)
-        {
-            PropertyName = propertyName;
-        }
-    }
+    [AttributeUsage(AttributeTargets.Property, AllowMultiple = false, Inherited = true)]
+    public sealed class ExternalValueAttribute : Attribute { }
 
     /// <summary>
     /// 标记一个展示器默认的视图模型

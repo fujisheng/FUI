@@ -11,7 +11,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 文本适配器：URUI Label/Element 的纯文本与字号/对齐。
     /// </summary>
-    public class TextElement : ElementAdapter, ITextElement, ITextContentElement, ITextAlignmentElement, IFormattedTextElement
+    public class TextElement : ElementAdapter, ITextElement
     {
         enum RichTagKind : byte
         {

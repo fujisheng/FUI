@@ -13,7 +13,7 @@ namespace FUI.Tests
     {
         GameObject root;
         [TearDown] public void TearDown() { if (root) Object.DestroyImmediate(root); }
-        (IFloatValueElement element, RectTransform rect) Build(bool stretch)
+        (IProgressElement element, RectTransform rect) Build(bool stretch)
         {
             root = new GameObject("ProgressView", typeof(RectTransform), typeof(View));
             ((RectTransform)root.transform).sizeDelta = new Vector2(400, 80);
@@ -29,14 +29,13 @@ namespace FUI.Tests
             child.AddComponent(type);
             var view = (IView)root.GetComponent<View>();
             view.Initialize();
-            return (view.GetElement<IFloatValueElement>("progress"), rect);
+            return (view.GetElement<IProgressElement>("progress"), rect);
         }
         [Test] public void AuthorRectangleFillsFromStableLeftEdgeEvenWithoutSprite()
         {
             var (element, rect) = Build(false);
             var left = rect.anchoredPosition.x - rect.rect.width * rect.pivot.x;
-            var commands = 0;
-            element.ValueChanged.AddListener(_ => commands++);
+            Assert.IsFalse(element is ISliderElement);
             element.Value.Value = .25f;
             Assert.That(rect.rect.width, Is.EqualTo(50).Within(.01));
             Assert.That(rect.anchoredPosition.x - rect.rect.width * rect.pivot.x, Is.EqualTo(left).Within(.01));
@@ -44,7 +43,6 @@ namespace FUI.Tests
             Assert.That(rect.rect.width, Is.EqualTo(200).Within(.01));
             element.Value.Value = 0;
             Assert.That(rect.rect.width, Is.Zero.Within(.01));
-            Assert.AreEqual(0, commands);
         }
         [Test] public void StretchedProgressTracksParentResize()
         {

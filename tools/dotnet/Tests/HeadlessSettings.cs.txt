@@ -20,6 +20,7 @@ namespace FUI.Samples.Settings
         public BindableProperty<TextAlignment> TextAlignment { get; } = new BindableProperty<TextAlignment>();
         public BindableProperty<IFormattedTextValue> FormattedTextValue { get; } = new BindableProperty<IFormattedTextValue>();
         public BindableProperty<string> Text { get; } = new BindableProperty<string>("");
+        public BindableProperty<object> Content { get; } = new BindableProperty<object>();
         public HeadlessText(string name) { Name = name; }
     }
 

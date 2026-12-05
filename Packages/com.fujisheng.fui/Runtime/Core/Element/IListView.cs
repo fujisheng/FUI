@@ -1,9 +1,47 @@
+using System;
 using FUI.Binding;
 
 namespace FUI.Rendering
 {
     /// <summary>
-    /// 适用于列表的视图元素
+    /// 描述将列表数据源中指定索引条目滚动到可见区域的一次请求。
+    /// </summary>
+    public readonly struct ItemScrollRequest : IEquatable<ItemScrollRequest>
+    {
+        public int Index { get; }
+        public long Sequence { get; }
+
+        public ItemScrollRequest(int index, long sequence)
+        {
+            Index = index;
+            Sequence = sequence;
+        }
+
+        public bool Equals(ItemScrollRequest other)
+        {
+            return Index == other.Index && Sequence == other.Sequence;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is ItemScrollRequest other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            unchecked
+            {
+                return (Index * 397) ^ Sequence.GetHashCode();
+            }
+        }
+
+        public static bool operator ==(ItemScrollRequest left, ItemScrollRequest right) => left.Equals(right);
+
+        public static bool operator !=(ItemScrollRequest left, ItemScrollRequest right) => !left.Equals(right);
+    }
+
+    /// <summary>
+    /// 适用于列表与虚拟化列表的统一视图元素契约。
     /// </summary>
     public interface IListView : IElement
     {
@@ -11,6 +49,11 @@ namespace FUI.Rendering
         /// 数据
         /// </summary>
         BindableProperty<IReadOnlyObservableList<ObservableObject>> ItemsSource { get; }
+
+        /// <summary>
+        /// 请求定位到指定数据索引；不支持定位的列表可为 null，传 null 清除待处理请求。
+        /// </summary>
+        BindableProperty<ItemScrollRequest?> ScrollRequest { get; }
 
         /// <summary>
         /// 当有元素被添加时

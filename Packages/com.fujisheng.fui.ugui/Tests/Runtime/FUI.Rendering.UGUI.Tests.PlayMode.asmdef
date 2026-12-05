@@ -1,6 +1,6 @@
 {
   "name": "FUI.Rendering.UGUI.Tests.PlayMode",
-  "references": ["FUI.Core", "FUI.Rendering.UGUI", "Unity.ugui"],
+  "references": ["FUI.Core", "FUI.Navigation", "FUI.Rendering.UGUI", "Unity.ugui"],
   "includePlatforms": [],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

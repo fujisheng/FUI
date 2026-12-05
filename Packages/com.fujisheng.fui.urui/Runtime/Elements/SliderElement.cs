@@ -4,7 +4,7 @@ using FUI.Rendering;
 
 namespace FUI.Rendering.URUI
 {
-    public class SliderElement : ValueElement<float>, ISliderElement, IFloatValueElement
+    public class SliderElement : ValueElement<float>, ISliderElement
     {
         readonly global::URUI.Controls.Slider slider;
         readonly float floatingStep;

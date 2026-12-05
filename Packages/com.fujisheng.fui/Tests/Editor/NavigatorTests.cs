@@ -6,6 +6,7 @@ using FUI.Rendering;
 using FUI.Transitions;
 using NUnit.Framework;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -572,6 +573,205 @@ namespace FUI.Tests
             Assert.That(manager.GetState(handle), Is.EqualTo(ViewState.Destroyed));
             Assert.That(transitionProvider.Transition.StopCount, Is.EqualTo(1));
             Assert.That(inputGate.Released, Is.EqualTo(inputGate.Acquired.Count));
+        }
+
+        [Test]
+        public async Task CloseAsyncCancellationPreservesKeepAliveAndTimedCache()
+        {
+            var route = GeneratedRouteFactory.Create<TestViewModel>(
+                "CancellableKeepAlive",
+                typeof(TestPresenter),
+                () => new TestViewModel(),
+                (view, vm) => new TestBindingContext(view, vm),
+                () => new TestPresenter
+                {
+                    CloseAsyncAction = async ct => await Task.Delay(Timeout.Infinite, ct),
+                },
+                new RoutePolicy(cacheMode: CacheMode.KeepAlive));
+            var handle = manager.Open(route);
+            using var cts = new CancellationTokenSource();
+
+            var closeTask = manager.CloseAsync(handle, cts.Token).AsTask();
+            cts.Cancel();
+            await closeTask;
+
+            Assert.That(manager.GetState(handle), Is.EqualTo(ViewState.Cached));
+            Assert.That(provider.Leases.Single().Disposed, Is.False);
+        }
+
+        [Test]
+        public void DisableAsyncResumingOnBackgroundThreadStillRunsDisableOnMainThread()
+        {
+            var previousContext = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try
+            {
+                var dispatcher = new SingleThreadPumpDispatcher();
+                var localProvider = new TestViewProvider();
+                var localNavigator = new Navigator(localProvider, dispatcher);
+                localNavigator.Initialize();
+
+                var onCloseThreadId = -1;
+                var route = GeneratedRouteFactory.Create<TestViewModel>(
+                    "BgClose",
+                    typeof(TestPresenter),
+                    () => new TestViewModel(),
+                    (view, vm) => new TestBindingContext(view, vm),
+                    () => new TestPresenter
+                    {
+                        CloseAsyncAction = async _ => await Task.Run(() => { }).ConfigureAwait(false),
+                        CloseAction = () => onCloseThreadId = Environment.CurrentManagedThreadId,
+                    },
+                    RoutePolicy.Default);
+
+                var handle = localNavigator.Open(route);
+                var closeTask = localNavigator.CloseAsync(handle).AsTask();
+                var deadline = Environment.TickCount + 5000;
+                while (!closeTask.IsCompleted && Environment.TickCount < deadline)
+                {
+                    dispatcher.PumpPending();
+                    Thread.Sleep(5);
+                }
+                dispatcher.PumpPending();
+                Assert.That(closeTask.IsCompleted, Is.True, "CloseAsync did not complete within 5000ms.");
+                closeTask.GetAwaiter().GetResult();
+
+                Assert.That(onCloseThreadId, Is.EqualTo(dispatcher.MainThreadId));
+                localNavigator.Shutdown();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previousContext);
+            }
+        }
+
+        [Test]
+        public void NonSingletonEnterTransitionIsStoppedOnCloseAndShutdown()
+        {
+            var transitionProvider = new PerCallTransitionProvider();
+            var routeA = new RouteHarness().Create("FreshEnterA", new RoutePolicy(enterTransitionProvider: transitionProvider));
+            var routeB = new RouteHarness().Create("FreshEnterB", new RoutePolicy(enterTransitionProvider: transitionProvider));
+
+            var handleA = manager.Open(routeA);
+            Assert.That(transitionProvider.Created[0].IsPlaying, Is.True);
+            Assert.That(manager.Close(handleA), Is.True);
+            Assert.That(transitionProvider.Created[0].StopCount, Is.EqualTo(1));
+            transitionProvider.Created[0].Complete();
+
+            manager.Open(routeB);
+            Assert.That(transitionProvider.Created[1].IsPlaying, Is.True);
+            manager.Shutdown();
+            Assert.That(transitionProvider.Created[1].StopCount, Is.EqualTo(1));
+            transitionProvider.Created[1].Complete();
+        }
+
+        [Test]
+        public void SameAssetKeyWithDifferentPolicyFormsDistinctVariants()
+        {
+            var baseRoute = new RouteHarness().Create("SharedAsset", new RoutePolicy(layer: Layer.Panel));
+            var popupVariant = baseRoute.CreateViewVariant("SharedAsset", new RoutePolicy(layer: Layer.Popup));
+            var shared = new TestViewModel();
+
+            var panelHandle = manager.OpenWithViewModel(baseRoute, shared);
+            var popupHandle = manager.OpenWithViewModel(popupVariant, shared);
+
+            Assert.That(baseRoute, Is.Not.EqualTo(popupVariant));
+            Assert.That(panelHandle, Is.Not.EqualTo(popupHandle));
+            Assert.That(provider.CreateCount, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void ReentrantCloseDuringOnFocusDoesNotAttachAfterDependencies()
+        {
+            var childHarness = new RouteHarness();
+            var childRoute = childHarness.Create("OrphanedChild");
+            var gateCountBefore = inputGate.Acquired.Count;
+            var routeWithGateCapture = GeneratedRouteFactory.Create<TestViewModel>(
+                "FocusClosingParent",
+                typeof(TestPresenter),
+                () => new TestViewModel(),
+                (view, vm) => new TestBindingContext(view, vm),
+                () => new TestPresenter
+                {
+                    FocusAction = () =>
+                    {
+                        var activeHandle = inputGate.Acquired[gateCountBefore].handle;
+                        manager.Close(activeHandle);
+                    },
+                },
+                new RoutePolicy(dependencies: new[]
+                {
+                    new RouteDependency(DependencyTiming.AttachedAfter, () => childRoute),
+                }));
+
+            var openedHandle = manager.Open(routeWithGateCapture);
+
+            Assert.That(manager.IsAlive(openedHandle), Is.False);
+            Assert.That(childHarness.Presenters, Is.Empty);
+            Assert.That(provider.CreateCount, Is.EqualTo(1));
+            Assert.That(provider.Leases.All(lease => lease.Disposed), Is.True);
+        }
+
+        sealed class PerCallTransitionProvider : ITransitionProvider
+        {
+            public List<ManualTransition> Created { get; } = new List<ManualTransition>();
+
+            public ITransition Get(IView view)
+            {
+                var transition = new ManualTransition();
+                Created.Add(transition);
+                return transition;
+            }
+        }
+
+        sealed class SingleThreadPumpDispatcher : IMainThreadDispatcher
+        {
+            readonly object gate = new object();
+            readonly Queue<(Action<object> Callback, object State)> queue = new Queue<(Action<object>, object)>();
+
+            public int MainThreadId { get; } = Environment.CurrentManagedThreadId;
+
+            public bool IsMainThread => Environment.CurrentManagedThreadId == MainThreadId;
+
+            public void AssertMainThread()
+            {
+                if (!IsMainThread)
+                {
+                    throw new InvalidOperationException($"Not on main thread: {Environment.CurrentManagedThreadId}");
+                }
+            }
+
+            public ValueTask SwitchToMainThreadAsync(CancellationToken cancellationToken = default)
+            {
+                if (IsMainThread)
+                {
+                    return default;
+                }
+
+                var tcs = new TaskCompletionSource<bool>();
+                lock (gate)
+                {
+                    queue.Enqueue((static state => ((TaskCompletionSource<bool>)state).TrySetResult(true), tcs));
+                }
+                return new ValueTask(tcs.Task);
+            }
+
+            public void PumpPending()
+            {
+                while (true)
+                {
+                    (Action<object> Callback, object State) item;
+                    lock (gate)
+                    {
+                        if (queue.Count == 0)
+                        {
+                            return;
+                        }
+                        item = queue.Dequeue();
+                    }
+                    item.Callback(item.State);
+                }
+            }
         }
     }
 }

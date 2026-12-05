@@ -17,7 +17,7 @@ namespace FUI.Portable.Tests
                     var initial=Texts(list);
                     vm.Items[0].Label=""updated"";
                     var updated=Texts(list);
-                    ((HeadlessClickElement)list.Rows[0].View.GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)list.Rows[0].View.GetElement<IButtonElement>(""Button"")).Input();
                     return new[] { initial,updated,Texts(list),vm.Items[0].ClickCount.ToString() };
                 }");
             Assert.That(result,Is.EqualTo(new[] { "a/b", "updated/b", "picked:updated/b", "1" }));
@@ -74,7 +74,7 @@ namespace FUI.Portable.Tests
                     vm.Items=new ObservableList<RowVm>(new[]{new RowVm(""new"")});
                     old.Add(new RowVm(""late"")); a.Label=""old-changed"";
                     var changed=Texts(list);
-                    ((HeadlessClickElement)oldRow.View.GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)oldRow.View.GetElement<IButtonElement>(""Button"")).Input();
                     vm.Items=null;
                     return new[]{changed,oldRow.View.Destroyed.ToString(),a.ClickCount.ToString(),list.Rows.Count.ToString()};
                 }"),Is.EqualTo(new[]{"new","True","0","0"}));
@@ -91,9 +91,9 @@ namespace FUI.Portable.Tests
                 {
                     a.Activate(); b.Activate(); var old=l1.Rows[0]; a.Dispose();
                     item.Label=""live""; vm.Items.Add(new RowVm(""b""));
-                    ((HeadlessClickElement)old.View.GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)old.View.GetElement<IButtonElement>(""Button"")).Input();
                     var before=item.ClickCount;
-                    ((HeadlessClickElement)l2.Rows[0].View.GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)l2.Rows[0].View.GetElement<IButtonElement>(""Button"")).Input();
                     return new[]{l1.Rows.Count.ToString(),old.View.Destroyed.ToString(),Texts(l2),before.ToString(),item.ClickCount.ToString()};
                 }"),Is.EqualTo(new[]{"0","True","picked:live/b","0","1"}));
         }
@@ -108,7 +108,7 @@ namespace FUI.Portable.Tests
                 {
                     p.Activate(); var row=list.Rows[0];
                     view.Visible=false; vm.Items[0].Label=""hidden"";
-                    ((HeadlessClickElement)row.View.GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)row.View.GetElement<IButtonElement>(""Button"")).Input();
                     var paused=Texts(list); var clicks=vm.Items[0].ClickCount;
                     view.Visible=true;
                     return new[]{paused,clicks.ToString(),Texts(list),ReferenceEquals(row,list.Rows[0]).ToString()};
@@ -157,7 +157,7 @@ namespace FUI.Portable.Tests
                     {
                         var old=handle; var row=list.Rows[0]; var before=Texts(list);
                         navigator.Close(old); vm.Items[0].Label=""round""+round;
-                        ((HeadlessClickElement)row.View.GetElement<IClickElement>(""Button"")).Input();
+                        ((HeadlessClickElement)row.View.GetElement<IButtonElement>(""Button"")).Input();
                         frozen&=Texts(list)==before && vm.Items[0].ClickCount==0;
                         handle=navigator.OpenWithViewModel(route,vm);
                         oldDead&=!navigator.IsAlive(old)&&navigator.IsAlive(handle)&&old!=handle;
@@ -212,9 +212,9 @@ namespace FUI.Portable.Tests
                 using(var p=Projection.Create(view,vm))
                 {
                     p.Activate(); view.Interactable=false;
-                    ((HeadlessClickElement)list.Rows[0].View.GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)list.Rows[0].View.GetElement<IButtonElement>(""Button"")).Input();
                     var blocked=vm.Items[0].ClickCount; view.Interactable=true;
-                    ((HeadlessClickElement)list.Rows[0].View.GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)list.Rows[0].View.GetElement<IButtonElement>(""Button"")).Input();
                     return new[]{blocked.ToString(),vm.Items[0].ClickCount.ToString(),Texts(list)};
                 }"),Is.EqualTo(new[]{"0","1","picked:a"}));
         }
@@ -249,7 +249,7 @@ namespace FUI.Portable.Tests
                 try { " + (operation=="clear" ? "vm.Items.Clear();" : "p.Dispose();") + @" }
                 catch(Exception e) { error=e.Message; }
                 second.Label=""late"";
-                ((HeadlessClickElement)views[1].GetElement<IClickElement>(""Button"")).Input();
+                ((HeadlessClickElement)views[1].GetElement<IButtonElement>(""Button"")).Input();
                 p.Dispose();
                 return new[]{error,views.All(v=>v.Destroyed).ToString(),second.ClickCount.ToString(),list.Rows.Count.ToString()};"),Is.EqualTo(new[]{"row cleanup failure","True","0","0"}));
         }
@@ -274,7 +274,7 @@ namespace FUI.Portable.Tests
                     try { vm.Items.AddRange(new[]{new RowVm(""fault""),current,new RowVm(""bad"")}); }
                     catch(Exception e) { error=e.ToString(); }
                     current.Label=""late"";
-                    ((HeadlessClickElement)views[2].GetElement<IClickElement>(""Button"")).Input();
+                    ((HeadlessClickElement)views[2].GetElement<IButtonElement>(""Button"")).Input();
                     vm.Items[0].Label=""alive"";
                     return new[]{error.Contains(""Missing required element: Label"").ToString(),error.Contains(""row cleanup failure"").ToString(),views.Skip(1).All(v=>v.Destroyed).ToString(),current.ClickCount.ToString(),Texts(list)};
                 }"),Is.EqualTo(new[]{"True","True","True","0","alive"}));

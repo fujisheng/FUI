@@ -10,7 +10,7 @@ namespace FUI.Rendering.UGUI.Elements
     /// 定义所有文本后端共享的绑定契约。
     /// </summary>
     [DisallowMultipleComponent]
-    public abstract class TextElement : GraphicElement, ITextElement, ITextContentElement, ITextAlignmentElement, IFormattedTextElement
+    public abstract class TextElement : GraphicElement, ITextElement
     {
         /// <summary>读取或写入后端文本。</summary>
         protected abstract string TextValue { get; set; }

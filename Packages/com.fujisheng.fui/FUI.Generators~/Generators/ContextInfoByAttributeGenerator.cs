@@ -58,15 +58,16 @@ namespace FUI.Generators
             var bindingContext = new BindingManifest();
 
             bindingContext.viewModelType = type.ToString();
-            bindingContext.viewModelNamespace = type.ContainingNamespace?.ToString();
+            bindingContext.viewModelShortName = type.Name;
+            bindingContext.viewModelNamespace = Utility.GetNamespaceDisplay(type);
+            bindingContext.containingTypes = Utility.GetContainingTypeHeaders(type);
             var baseType = type.BaseType;
-            if(baseType != null && baseType.NeedGenerateBindingContext())
+            if (baseType != null && baseType.NeedGenerateBindingContext())
             {
                 bindingContext.baseViewModelType = baseType.ToString();
-                bindingContext.baseViewName = baseType.GetAttributes()
-                    .FirstOrDefault((item) => item.AttributeClass.ToString() == "FUI.Binding.ViewContractAttribute" || item.AttributeClass.ToString() == "FUI.Binding.ViewContract")
-                    ?.ConstructorArguments.FirstOrDefault().Value?.ToString();
-                bindingContext.baseViewModelNamespace = baseType.ContainingNamespace?.ToString();
+                bindingContext.baseViewModelShortName = baseType.Name;
+                bindingContext.baseViewName = GetBaseViewName(baseType);
+                bindingContext.baseViewModelNamespace = Utility.GetNamespaceDisplay(baseType);
             }
 
             if (attribute == null)
@@ -162,10 +163,11 @@ namespace FUI.Generators
         /// <returns></returns>
         PropertyBindingDescriptor CreatePropertyBindingInfo(SemanticModel semanticModel, ClassDeclarationSyntax clazz, PropertyDeclarationSyntax property, AttributeSyntax propertyAttribute)
         {
-            var propertyInfo = CreatePropertyInfo(semanticModel, clazz, property, propertyAttribute);
-            var converterInfo = CreateConverterInfo(semanticModel, propertyAttribute);
-            var targetInfo = CreateTargetInfo(semanticModel, propertyAttribute);
-            var bindingMode = CreateBindingModeInfo(propertyAttribute);
+            var propertyType = semanticModel.GetTypeInfo(property.Type).Type;
+            var bindingMode = CreateBindingModeInfo(semanticModel, propertyAttribute);
+            var converterInfo = CreateConverterInfo(semanticModel, propertyAttribute, bindingMode, out var converterTargetType);
+            var targetInfo = CreateTargetInfo(semanticModel, propertyAttribute, converterTargetType ?? propertyType, out var elementTypeSymbol);
+            var propertyInfo = CreatePropertyInfo(semanticModel, property, elementTypeSymbol, converterInfo != null);
 
             if (propertyInfo == null || targetInfo == null)
             {
@@ -193,14 +195,16 @@ namespace FUI.Generators
                 return null;
             }
 
+            var bindingMode = CreateBindingModeInfo(semanticModel, bindAttribute);
+            var converterInfo = CreateConverterInfo(semanticModel, bindAttribute, bindingMode, out var converterTargetType);
+            var targetInfo = CreateTargetInfo(semanticModel, bindAttribute, converterTargetType ?? propertyType, out var elementTypeSymbol);
             var propertyInfo = new SourcePropertyDescriptor
             {
                 name = ToPropertyName(variable.Identifier.ValueText),
                 type = propertyType.ToString(),
-                isList = propertyType.IsObservableList(),
+                isList = IsListElementBinding(propertyType, elementTypeSymbol, converterInfo != null),
                 location = variable.GetLocation().ToLocationInfo(),
             };
-            var targetInfo = CreateTargetInfo(semanticModel, bindAttribute);
             if (string.IsNullOrEmpty(propertyInfo.name) || targetInfo == null)
             {
                 return null;
@@ -209,10 +213,49 @@ namespace FUI.Generators
             return new PropertyBindingDescriptor
             {
                 propertyInfo = propertyInfo,
-                converterInfo = CreateConverterInfo(semanticModel, bindAttribute),
+                converterInfo = converterInfo,
                 targetInfo = targetInfo,
-                bindingMode = CreateBindingModeInfo(bindAttribute),
+                bindingMode = bindingMode,
             };
+        }
+
+        static bool IsListElementBinding(ITypeSymbol propertyType, ITypeSymbol elementTypeSymbol, bool hasConverter)
+        {
+            if (hasConverter || propertyType == null || !propertyType.IsObservableList())
+            {
+                return false;
+            }
+
+            return elementTypeSymbol != null && elementTypeSymbol.Extends(typeof(FUI.Rendering.IListView));
+        }
+
+        static string GetBaseViewName(INamedTypeSymbol baseType)
+        {
+            var viewContractName = baseType.GetAttributes()
+                .FirstOrDefault(item => item.AttributeClass?.ToString() == "FUI.Binding.ViewContractAttribute"
+                    || item.AttributeClass?.ToString() == "FUI.Binding.ViewContract")
+                ?.ConstructorArguments.FirstOrDefault().Value?.ToString();
+            if (!string.IsNullOrEmpty(viewContractName))
+            {
+                return viewContractName;
+            }
+
+            foreach (var nested in baseType.GetTypeMembers())
+            {
+                if (!nested.GetAttributes().Any(a => a.AttributeClass?.ToDisplayString() == "FUI.Infrastructure.Binding.ViewModelAttribute"))
+                {
+                    continue;
+                }
+
+                var viewAttr = nested.GetAttributes()
+                    .FirstOrDefault(a => a.AttributeClass?.ToDisplayString() == "FUI.Infrastructure.Binding.ViewAttribute");
+                if (viewAttr != null)
+                {
+                    return viewAttr.ConstructorArguments.FirstOrDefault().Value?.ToString() ?? string.Empty;
+                }
+            }
+
+            return null;
         }
 
         static string ToPropertyName(string fieldName)
@@ -229,12 +272,11 @@ namespace FUI.Generators
         /// <summary>
         /// 创建属性信息
         /// </summary>
-        /// <param name="semanticModel">语义模型</param>
-        /// <param name="clazz">类定义节点</param>
-        /// <param name="property">属性定义节点</param>
-        /// <param name="attribute">属性特性节点</param>
-        /// <returns></returns>
-        SourcePropertyDescriptor CreatePropertyInfo(SemanticModel semanticModel, ClassDeclarationSyntax clazz, PropertyDeclarationSyntax property, AttributeSyntax attribute)
+        SourcePropertyDescriptor CreatePropertyInfo(
+            SemanticModel semanticModel,
+            PropertyDeclarationSyntax property,
+            ITypeSymbol elementTypeSymbol,
+            bool hasConverter)
         {
             var propertyName = property.Identifier.Text;
             var propertyType = semanticModel.GetTypeInfo(property.Type).Type;
@@ -243,7 +285,7 @@ namespace FUI.Generators
             {
                 name = propertyName,
                 type = propertyType.ToString(),
-                isList = propertyType.IsObservableList(),
+                isList = IsListElementBinding(propertyType, elementTypeSymbol, hasConverter),
                 location = property.GetLocation().ToLocationInfo(),
             };
         }
@@ -251,13 +293,18 @@ namespace FUI.Generators
         /// <summary>
         /// 创建目标信息
         /// </summary>
-        /// <param name="semanticModel">语义模型</param>
-        /// <param name="clazz">类定义节点</param>
-        /// <param name="property">属性定义节点</param>
-        /// <param name="attribute">属性特性节点</param>
-        /// <returns></returns>
-        ElementTargetDescriptor CreateTargetInfo(SemanticModel semanticModel, AttributeSyntax attribute)
+        ElementTargetDescriptor CreateTargetInfo(
+            SemanticModel semanticModel,
+            AttributeSyntax attribute,
+            ITypeSymbol effectiveValueType,
+            out ITypeSymbol elementTypeSymbol)
         {
+            elementTypeSymbol = null;
+            if (attribute?.ArgumentList == null)
+            {
+                return null;
+            }
+
             //解析nameof 说明是绑定到某个element的某个属性
             var targetArgs = attribute.ArgumentList.Arguments
                 .FirstOrDefault((item) => item.Expression is InvocationExpressionSyntax invocation
@@ -266,8 +313,7 @@ namespace FUI.Generators
 
             // 查找字符串常量/字面量作为元素路径
             string elementPath = FindStringConstantArgument(semanticModel, attribute);
-
-            if (targetInvocationArgs == null || string.IsNullOrEmpty(elementPath))
+            if (string.IsNullOrEmpty(elementPath))
             {
                 return null;
             }
@@ -276,36 +322,66 @@ namespace FUI.Generators
             string targetPropertyName = string.Empty;
             string targetPropertyType = string.Empty;
             string targetPropertyValueType = string.Empty;
+            ITypeSymbol resolvedType = null;
+            IPropertySymbol targetPropSymbol = null;
 
-            var memberAccess = targetInvocationArgs.ArgumentList.Arguments[0].ChildNodes().OfType<MemberAccessExpressionSyntax>().FirstOrDefault();
-            if (memberAccess == null)
+            if (targetInvocationArgs != null && targetInvocationArgs.ArgumentList.Arguments.Count > 0)
+            {
+                var firstNameofArg = targetInvocationArgs.ArgumentList.Arguments[0];
+                var memberAccess = firstNameofArg.Expression as MemberAccessExpressionSyntax
+                    ?? firstNameofArg.ChildNodes().OfType<MemberAccessExpressionSyntax>().FirstOrDefault();
+                if (memberAccess == null)
+                {
+                    return null;
+                }
+
+                var sm = semanticModel.GetSymbolInfo(memberAccess.Expression);
+                if (sm.Symbol is ITypeSymbol typeSymbol)
+                {
+                    elementTypeSymbol = typeSymbol;
+                    elementType = typeSymbol.ToString();
+                }
+
+                var typeInfo = semanticModel.GetTypeInfo(memberAccess);
+                targetPropertyName = memberAccess.Name.ToString();
+                resolvedType = typeInfo.Type
+                    ?? (semanticModel.GetSymbolInfo(memberAccess).Symbol as IPropertySymbol)?.Type
+                    ?? (semanticModel.GetSymbolInfo(memberAccess).Symbol as IFieldSymbol)?.Type;
+                targetPropSymbol = semanticModel.GetSymbolInfo(memberAccess).Symbol as IPropertySymbol
+                    ?? BindingInference.FindPropertyOnHierarchy(elementTypeSymbol as INamedTypeSymbol, targetPropertyName);
+            }
+            else if (BindingInference.IsShorthandBindAttribute(semanticModel, attribute)
+                && BindingInference.TryInferPropertyTarget(
+                    semanticModel.Compilation,
+                    effectiveValueType,
+                    out var inferredElementType,
+                    out var inferredProperty))
+            {
+                elementTypeSymbol = inferredElementType;
+                elementType = inferredElementType.ToString();
+                targetPropertyName = inferredProperty.Name;
+                resolvedType = inferredProperty.Type;
+                targetPropSymbol = inferredProperty;
+            }
+            else
             {
                 return null;
             }
 
-            var sm = semanticModel.GetSymbolInfo(memberAccess.Expression);
-            if (sm.Symbol is ITypeSymbol typeSymbol)
+            targetPropertyType = resolvedType?.ToString() ?? string.Empty;
+            if (resolvedType != null)
             {
-                elementType = typeSymbol.ToString();
-            }
-
-            //如果这个属性是另一个类型的属性
-            if (sm.Symbol is IPropertySymbol propertySymbol)
-            {
-                //targetPropertyName = propertySymbol.Name;
-                //targetPropertyType = propertySymbol.Type.ToString();
-            }
-
-            var typeInfo = semanticModel.GetTypeInfo(memberAccess);
-            targetPropertyName = memberAccess.Name.ToString();
-            targetPropertyType = typeInfo.Type.ToString();
-            foreach (var @interface in typeInfo.Type.AllInterfaces)
-            {
-                if (@interface.IsGenericType && @interface.ToString().StartsWith("FUI.Binding.IBindableProperty"))
+                foreach (var @interface in resolvedType.AllInterfaces)
                 {
-                    targetPropertyValueType = @interface.TypeArguments[0].ToString();
+                    if (@interface.IsGenericType && @interface.ToString().StartsWith("FUI.Binding.IBindableProperty"))
+                    {
+                        targetPropertyValueType = @interface.TypeArguments[0].ToString();
+                    }
                 }
             }
+
+            var isExternalValue = (targetPropSymbol != null && targetPropSymbol.IsExternalValueProperty())
+                || BindingContextGenerator.IsLegacyExternalValueProperty(targetPropertyName);
 
             return new ElementTargetDescriptor
             {
@@ -314,62 +390,124 @@ namespace FUI.Generators
                 propertyType = targetPropertyType,
                 propertyName = targetPropertyName,
                 propertyValueType = targetPropertyValueType,
+                isExternalValue = isExternalValue,
             };
         }
 
         /// <summary>
         /// 创建值转换器信息
         /// </summary>
-        /// <param name="semanticModel">语义模型</param>
-        /// <param name="clazz">类定义节点</param>
-        /// <param name="property">属性定义节点</param>
-        /// <param name="attribute">属性特性节点</param>
-        /// <returns></returns>
-        ConverterDescriptor CreateConverterInfo(SemanticModel semanticModel, AttributeSyntax attribute)
+        ConverterDescriptor CreateConverterInfo(
+            SemanticModel semanticModel,
+            AttributeSyntax attribute,
+            BindingMode bindingMode,
+            out ITypeSymbol targetType)
         {
-            //当参数是类型时 说明转换器类型
-            var args = attribute.ArgumentList.Arguments.FirstOrDefault((item) => item.Expression is TypeOfExpressionSyntax);
-
+            targetType = null;
+            var args = attribute.ArgumentList?.Arguments.FirstOrDefault((item) => item.Expression is TypeOfExpressionSyntax);
             if (args == null)
             {
                 return null;
             }
 
             var typeArgs = args.Expression as TypeOfExpressionSyntax;
-            var typeInfo = semanticModel.GetTypeInfo(typeArgs.Type);
-
-            if (!typeInfo.Type.IsValueConverter(out var valueType, out var targetType))
+            var converterType = semanticModel.GetTypeInfo(typeArgs.Type).Type;
+            if (converterType == null)
             {
+                return null;
+            }
+
+            ITypeSymbol valueType = null;
+            if (converterType.IsValueConverter(out valueType, out targetType))
+            {
+            }
+            else if (bindingMode == BindingMode.OneWay && converterType.TryGetForwardValueConverter(out valueType, out targetType))
+            {
+            }
+            else if (bindingMode == BindingMode.OneWayToSource && converterType.TryGetBackwardValueConverter(out valueType, out targetType))
+            {
+            }
+            else if (bindingMode == BindingMode.TwoWay
+                && converterType.TryGetForwardValueConverter(out valueType, out targetType)
+                && converterType.TryGetBackwardValueConverter(out _, out _))
+            {
+            }
+            else
+            {
+                targetType = null;
                 return null;
             }
 
             return new ConverterDescriptor
             {
-                type = typeInfo.Type.ToString(),
+                type = converterType.ToString(),
                 sourceType = valueType.ToString(),
-                targetType = targetType.ToString()
+                targetType = targetType.ToString(),
+                isStateless = IsStatelessConverter(converterType),
             };
         }
 
-        /// <summary>
-        /// 创建绑定模式信息
-        /// </summary>
-        /// <param name="semanticModel">语义模型</param>
-        /// <param name="clazz">类定义节点</param>
-        /// <param name="property">属性定义节点</param>
-        /// <param name="attribute">属性特性节点</param>
-        /// <returns></returns>
-        BindingMode CreateBindingModeInfo(AttributeSyntax attribute)
+        static bool IsStatelessConverter(ITypeSymbol type)
         {
-            //当参数是成员访问表达式时 说明是绑定类型
-            var args = attribute.ArgumentList.Arguments.FirstOrDefault((item) => item.Expression is MemberAccessExpressionSyntax);
-            if (args == null)
+            if (!(type is INamedTypeSymbol named) || named.IsAbstract || named.TypeKind == TypeKind.Interface)
+            {
+                return false;
+            }
+
+            var hasAccessibleParameterlessCtor = named.InstanceConstructors.Length == 0
+                || named.InstanceConstructors.Any(ctor =>
+                    ctor.Parameters.Length == 0
+                    && (ctor.DeclaredAccessibility == Accessibility.Public
+                        || ctor.DeclaredAccessibility == Accessibility.Internal));
+            if (!hasAccessibleParameterlessCtor)
+            {
+                return false;
+            }
+
+            for (var current = named; current != null && current.SpecialType != SpecialType.System_Object; current = current.BaseType)
+            {
+                foreach (var member in current.GetMembers())
+                {
+                    if (member is IFieldSymbol field && !field.IsStatic)
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// 从 Bind 特性的语义参数中读取 BindingMode，避免将常量元素路径误判为 BindingMode。
+        /// </summary>
+        BindingMode CreateBindingModeInfo(SemanticModel semanticModel, AttributeSyntax attribute)
+        {
+            if (attribute?.ArgumentList == null)
             {
                 return BindingMode.OneWay;
             }
 
-            var memberAccess = args.Expression as MemberAccessExpressionSyntax;
-            return (BindingMode)Enum.Parse(typeof(BindingMode), memberAccess.Name.ToString());
+            foreach (var arg in attribute.ArgumentList.Arguments)
+            {
+                var argType = semanticModel.GetTypeInfo(arg.Expression).Type;
+                if (argType != null && argType.ToDisplayString() == "FUI.Binding.BindingMode")
+                {
+                    var constValue = semanticModel.GetConstantValue(arg.Expression);
+                    if (constValue.HasValue && constValue.Value != null)
+                    {
+                        return (BindingMode)Convert.ToInt32(constValue.Value);
+                    }
+
+                    if (arg.Expression is MemberAccessExpressionSyntax memberAccess
+                        && Enum.TryParse<BindingMode>(memberAccess.Name.ToString(), out var parsed))
+                    {
+                        return parsed;
+                    }
+                }
+            }
+
+            return BindingMode.OneWay;
         }
 
         /// <summary>
@@ -383,6 +521,7 @@ namespace FUI.Generators
         {
             var methodName = string.Empty;
             var argsType = new List<string>();
+            var argSymbols = new List<ITypeSymbol>();
             var returnType = "void";
             var acceptsCancellationToken = false;
 
@@ -405,6 +544,7 @@ namespace FUI.Generators
                             continue;
                         }
                         argsType.Add(type.Type.ToString());
+                        argSymbols.Add(type.Type);
                     }
                 }
             }
@@ -420,6 +560,7 @@ namespace FUI.Generators
                     foreach (var arg in namedTypeSymbol.TypeArguments)
                     {
                         argsType.Add(arg.ToString());
+                        argSymbols.Add(arg);
                     }
                 }
             }
@@ -459,16 +600,25 @@ namespace FUI.Generators
                             elementType = typeSymbol.ToString();
                         }
 
-                        // 如果这个属性是另一个类型的属性
-                        if (sm.Symbol is IPropertySymbol)
-                        {
-                            //targetPropertyName = propertySymbol.Name;
-                            //targetPropertyType = propertySymbol.Type.ToString();
-                        }
-
                         targetPropertyName = memberAccess.Name.ToString();
                     }
                 }
+            }
+            else if (!string.IsNullOrEmpty(elementPath)
+                && BindingInference.IsShorthandCommandAttribute(semanticModel, commandAttribute)
+                && BindingInference.TryInferCommandTarget(
+                    semanticModel.Compilation,
+                    argSymbols,
+                    out var inferredElementType,
+                    out var inferredCommandProperty))
+            {
+                elementType = inferredElementType.ToString();
+                targetPropertyName = inferredCommandProperty.Name;
+            }
+
+            if (string.IsNullOrEmpty(elementPath) || string.IsNullOrEmpty(elementType) || string.IsNullOrEmpty(targetPropertyName))
+            {
+                return null;
             }
 
             return new CommandBindingDescriptor

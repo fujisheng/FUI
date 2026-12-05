@@ -465,6 +465,67 @@ namespace FUI.RedDot.Tests
             Assert.That(center.NodeCount, Is.EqualTo(10000));
         }
 
+        [Test]
+        public void RegisteringFiftyDynamicNodesRebuildsTopologyOnceOnFlush()
+        {
+            var root = RedDotKey.Root("DynamicRoot");
+            using var center = new RedDotCenter();
+            center.RegisterCatalog(new RedDotCatalogDefinition(
+                new[] { new RedDotNodeDefinition(root, "DynamicRoot") },
+                dynamicTemplates: new[] { new RedDotDynamicTemplate(root, "Item", "Item") }));
+            var baselineRebuilds = center.TopologyRebuildCount;
+
+            var source = new MutableSource();
+            using var sourceReg = center.RegisterSource(source);
+            for (var i = 0; i < 50; i++)
+            {
+                source.Publish(RedDotKey.Dynamic(root, "Item", i), 1);
+            }
+            Assert.That(center.TopologyRebuildCount, Is.EqualTo(baselineRebuilds));
+
+            center.Flush();
+
+            Assert.That(center.TopologyRebuildCount, Is.EqualTo(baselineRebuilds + 1));
+            Assert.That(center.Get(root).Count, Is.EqualTo(50));
+        }
+
+        [Test]
+        public void DynamicNodePublishedDuringNotifyChangedNodesSurvivesUntilNextFlush()
+        {
+            var trigger = RedDotKey.Root("Trigger");
+            var dynamicRoot = RedDotKey.Root("DynParent");
+            var dynamicKey = RedDotKey.Dynamic(dynamicRoot, "Row", 99);
+            using var center = new RedDotCenter();
+            center.RegisterCatalog(new RedDotCatalogDefinition(
+                new[]
+                {
+                    new RedDotNodeDefinition(trigger, "Trigger"),
+                    new RedDotNodeDefinition(dynamicRoot, "DynParent"),
+                },
+                dynamicTemplates: new[] { new RedDotDynamicTemplate(dynamicRoot, "Row", "Row") }));
+
+            var triggerRule = new MutableRule();
+            using var ruleReg = center.RegisterRule(trigger, triggerRule);
+            var source = new MutableSource();
+            using var sourceReg = center.RegisterSource(source);
+            using var subReg = center.Subscribe(trigger, state =>
+            {
+                if (state.Count > 0)
+                {
+                    source.Publish(dynamicKey, 3);
+                }
+            });
+
+            triggerRule.Set(1);
+            center.Flush();
+
+            // Notify 期间发布的动态节点在下一批生效前不能被 PruneDynamicNodes 误裁剪。
+            Assert.That(center.HasPendingChanges, Is.True);
+            center.Flush();
+            Assert.That(center.Get(dynamicKey).Count, Is.EqualTo(3));
+            Assert.That(center.Get(dynamicRoot).Count, Is.EqualTo(3));
+        }
+
         static RedDotCenter CreateCenter(RedDotKey[] keys, RedDotEdgeDefinition[] edges = null)
         {
             var definitions = new RedDotNodeDefinition[keys.Length];

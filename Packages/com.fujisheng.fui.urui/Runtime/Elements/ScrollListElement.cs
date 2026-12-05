@@ -11,7 +11,7 @@ using Template = global::URUI.Controls.Template;
 namespace FUI.Rendering.URUI
 {
     /// <summary>Realizes a bounded window of fixed-size rows from an authored scrolling list.</summary>
-    public sealed class ScrollListElement : ListElement, IScrollableListView
+    public sealed class ScrollListElement : ListElement
     {
         readonly Element viewport;
         readonly Document document;
@@ -62,7 +62,7 @@ namespace FUI.Rendering.URUI
             scrollSubscription = Subscribe();
         }
 
-        public BindableProperty<ItemScrollRequest?> ScrollRequest { get; }
+        public override BindableProperty<ItemScrollRequest?> ScrollRequest { get; }
 
         static Element RequireViewport(Element element, Element viewport)
         {

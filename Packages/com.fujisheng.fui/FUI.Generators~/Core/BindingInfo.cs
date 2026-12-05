@@ -53,6 +53,7 @@ namespace FUI.Generators
         public string type;
         public string sourceType;
         public string targetType;
+        public bool isStateless;
         public SourceLocation? location;
     }
 
@@ -66,6 +67,7 @@ namespace FUI.Generators
         public string propertyType;
         public string propertyName;
         public string propertyValueType;
+        public bool isExternalValue;
     }
 
     /// <summary>
@@ -133,11 +135,14 @@ namespace FUI.Generators
     public class BindingManifest
     {
         public string viewModelType;
+        public string viewModelShortName;
         public string viewModelNamespace;
         public string viewName;
         public string baseViewModelType;
+        public string baseViewModelShortName;
         public string baseViewModelNamespace;
         public string baseViewName;
+        public List<string> containingTypes = new List<string>();
         public List<PropertyBindingDescriptor> properties = new List<PropertyBindingDescriptor>();
         public List<CommandBindingDescriptor> commands = new List<CommandBindingDescriptor>();
     }

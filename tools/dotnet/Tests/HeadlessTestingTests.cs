@@ -16,7 +16,7 @@ namespace FUI.Portable.Tests
                 var errors = new List<string>();
                 errors.Add(ReferenceEquals(label, view.GetElement<ITextElement>(""Title"")).ToString());
                 try { view.GetElement<ITextElement>(""Missing""); } catch (InvalidOperationException e) { errors.Add(e.Message); }
-                try { view.GetElement<IClickElement>(""Title""); } catch (InvalidOperationException e) { errors.Add(e.Message); }
+                try { view.GetElement<IButtonElement>(""Title""); } catch (InvalidOperationException e) { errors.Add(e.Message); }
                 try { new HeadlessView(""Duplicate"", label, new HeadlessClickElement(""Title"")); } catch (ArgumentException) { errors.Add(""duplicate rejected""); }
                 return errors.ToArray();"), Is.EqualTo(new[] { "True", "Missing required element: Missing", "Element type mismatch: Title", "duplicate rejected" }));
         }
@@ -77,7 +77,7 @@ namespace FUI.Portable.Tests
         {
             var source = @"using System; using System.Collections.Generic; using System.Linq; using System.Globalization;
                 using FUI.Rendering; using FUI.Testing;
-                public sealed class FailingElement : IElement, IDisposable { public string Name => ""Bad""; public IElement Parent => null; public int Calls; public void Dispose() { Calls++; throw new InvalidOperationException(""cleanup failure""); } }
+                public sealed class FailingElement : IElement, IDisposable { public string Name => ""Bad""; public IElement Parent => null; public FUI.Binding.BindableProperty<bool> Visible { get; } = new FUI.Binding.BindableProperty<bool>(true); public int Calls; public void Dispose() { Calls++; throw new InvalidOperationException(""cleanup failure""); } }
                 public static class Scenario { public static string[] Run() { " + body + @" } }";
             var assembly = GeneratedCompilation.Compile(("HeadlessScenario.cs", source));
             return (string[])assembly.GetType("Scenario").GetMethod("Run").Invoke(null, null);

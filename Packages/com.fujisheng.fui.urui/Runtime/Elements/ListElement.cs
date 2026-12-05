@@ -104,6 +104,8 @@ namespace FUI.Rendering.URUI
         {
             get;
         }
+        /// <summary>程序滚动请求；仅可滚动列表覆写提供。</summary>
+        public virtual BindableProperty<ItemScrollRequest?> ScrollRequest => null;
         /// <summary>
         /// 按数据顺序获取当前条目视图；索引在列表变化后重新解析。
         /// </summary>

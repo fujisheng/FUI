@@ -89,6 +89,68 @@ namespace FUI.Generators
             }
         }
 
+        /// <summary>
+        /// 获取类型所属命名空间；若处于全局命名空间则返回空字符串。
+        /// </summary>
+        internal static string GetNamespaceDisplay(INamedTypeSymbol type)
+        {
+            if (type?.ContainingNamespace == null || type.ContainingNamespace.IsGlobalNamespace)
+            {
+                return string.Empty;
+            }
+
+            return type.ContainingNamespace.ToDisplayString();
+        }
+
+        /// <summary>
+        /// 获取嵌套类型从外到内的容器分部声明头部。
+        /// </summary>
+        internal static List<string> GetContainingTypeHeaders(INamedTypeSymbol type)
+        {
+            var headers = new List<string>();
+            for (var current = type?.ContainingType; current != null; current = current.ContainingType)
+            {
+                var kind = current.TypeKind == TypeKind.Struct ? "struct" : "class";
+                headers.Insert(0, $"partial {kind} {current.Name}");
+            }
+
+            return headers;
+        }
+
+        /// <summary>
+        /// 构造嵌套于 ViewModel 中的生成绑定上下文类名。
+        /// </summary>
+        internal static string GetContextClassName(string viewModelShortName, string viewName)
+        {
+            var sanitizedView = string.IsNullOrEmpty(viewName) ? string.Empty : viewName.ToCSharpIdentifier();
+            return $"{viewModelShortName}_{sanitizedView}_BindingContext";
+        }
+
+        /// <summary>
+        /// 仅净化文件路径与 HintName 中的非法文件名字符，同时保留命名空间分隔点号。
+        /// </summary>
+        internal static string SanitizeFileHint(string value)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return value;
+            }
+
+            return value.Replace("<", "_")
+                .Replace(">", "_")
+                .Replace("/", "_")
+                .Replace("\\", "_")
+                .Replace(":", "_")
+                .Replace("*", "_")
+                .Replace("?", "_")
+                .Replace("\"", "_")
+                .Replace("|", "_")
+                .Replace(",", "_")
+                .Replace("[", "_")
+                .Replace("]", "_")
+                .Replace(" ", string.Empty);
+        }
+
         internal static string GetModuleNamespace(Compilation compilation)
         {
             var configured = compilation.Assembly.GetAttributes().FirstOrDefault(attribute =>
@@ -340,13 +402,16 @@ namespace FUI.Generators
         /// <returns></returns>
         public static string GetBindingContextBaseTypeName(BindingManifest contextInfo)
         {
-            if(contextInfo.baseViewModelType == null)
+            if (string.IsNullOrEmpty(contextInfo.baseViewModelType))
             {
                 return $"FUI.Infrastructure.Binding.BindingContext<{contextInfo.viewModelType}>";
             }
 
-            var baseViewModelTypeName = contextInfo.baseViewModelType.GetTypeName(contextInfo.baseViewModelNamespace);
-            return $"{contextInfo.baseViewModelNamespace}.{baseViewModelTypeName}.{baseViewModelTypeName}_{contextInfo.baseViewName}_BindingContext";
+            var baseShortName = string.IsNullOrEmpty(contextInfo.baseViewModelShortName)
+                ? contextInfo.baseViewModelType.GetTypeName(contextInfo.baseViewModelNamespace)
+                : contextInfo.baseViewModelShortName;
+            var baseContextName = GetContextClassName(baseShortName, contextInfo.baseViewName);
+            return $"{contextInfo.baseViewModelType}.{baseContextName}";
         }
 
         /// <summary>
@@ -368,9 +433,17 @@ namespace FUI.Generators
                 return false;
             }
 
-            // 仅处理源码内声明的类型
+            // 跨程序集基类通过其已生成的嵌套 BindingContext 元数据识别。
             if (type.DeclaringSyntaxReferences.Length == 0)
             {
+                foreach (var nested in type.GetTypeMembers())
+                {
+                    if (nested.GetAttributes().Any(attribute =>
+                        attribute.AttributeClass?.ToDisplayString() == "FUI.Infrastructure.Binding.ViewModelAttribute"))
+                    {
+                        return true;
+                    }
+                }
                 return false;
             }
 

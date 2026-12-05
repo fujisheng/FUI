@@ -1,7 +1,6 @@
 using System.Collections;
 using System.Linq;
 using FUI.RedDot;
-using FUI.RedDot.UGUI;
 using FUI.Rendering.UGUI;
 using FUI.Rendering.UGUI.Elements;
 using NUnit.Framework;

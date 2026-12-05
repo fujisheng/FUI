@@ -28,6 +28,135 @@ namespace FUI.Navigation
             HashSet<Route> routePath,
             OpenRequest request = null)
         {
+            if (TryReuseActive(route, viewModel, param, options, origin, owner, routePath, request, out var reusedHandle))
+            {
+                return reusedHandle;
+            }
+
+            // RequiredBefore、页面本体和 AttachedAfter 共用同一回滚列表，任一步失败都按所有权逆序释放。
+            var dependencies = new List<ViewHandle>();
+            NavigationEntry instance = null;
+            IViewLease viewLease = null;
+            PreparedResource pendingPreload = default;
+            try
+            {
+                BeginNewOpen(route, viewModel, origin, owner, out instance);
+                OpenDependenciesSync(route, DependencyTiming.RequiredBefore, instance, routePath, dependencies, request);
+                instance.State = ViewState.Loading;
+                if (instance.Instance == null)
+                {
+                    pendingPreload = TakeOpenResource(request, route);
+                    viewLease = (request?.Provider ?? viewProvider).Create(route.Descriptor, pendingPreload.Lease)
+                        ?? throw new InvalidOperationException($"The provider could not create View '{route.AssetKey}'.");
+                    pendingPreload = default;
+                    instance.ViewLease = viewLease;
+                    viewLease = null;
+                }
+
+                PrepareAndEnableOpeningView(instance, route, viewModel, param);
+
+                EnsureOpenRequestCurrent(request);
+                if (!CommitOpenAndCheckReentrancy(instance, options, origin, request, out var replaced))
+                {
+                    routePath.Remove(route);
+                    return instance.Handle;
+                }
+
+                OpenDependenciesSync(route, DependencyTiming.AttachedAfter, instance, routePath, dependencies, request);
+                FinalizeOpenSuccess(instance, replaced, route, routePath, request);
+                return instance.Handle;
+            }
+            catch (Exception exception)
+            {
+                CleanupFailedOpen(route, instance, viewLease, pendingPreload, dependencies, request, routePath, exception);
+                throw;
+            }
+        }
+
+        async ValueTask<ViewHandle> OpenAsyncCore(
+            Route route,
+            ObservableObject viewModel,
+            object param,
+            OpenOptions options,
+            OpenOrigin origin,
+            ViewHandle owner,
+            HashSet<Route> routePath,
+            OpenRequest request)
+        {
+            if (TryReuseActive(route, viewModel, param, options, origin, owner, routePath, request, out var reusedHandle))
+            {
+                return reusedHandle;
+            }
+
+            var dependencies = new List<ViewHandle>();
+            NavigationEntry instance = null;
+            IViewLease viewLease = null;
+            PreparedResource pendingPreload = default;
+            try
+            {
+                BeginNewOpen(route, viewModel, origin, owner, out instance);
+                await OpenDependenciesAsync(route, DependencyTiming.RequiredBefore, instance, routePath, dependencies, request);
+                EnsureOpenRequestCurrent(request);
+
+                instance.State = ViewState.Loading;
+                if (instance.Instance == null)
+                {
+                    pendingPreload = TakePreparedResource(request, route);
+                    var provider = request.Provider ?? viewProvider;
+                    var createTask = provider.CreateAsync(route.Descriptor, pendingPreload.Lease, request.Token);
+                    if (createTask.IsCompletedSuccessfully)
+                    {
+                        viewLease = createTask.Result
+                            ?? throw new InvalidOperationException($"The provider could not create View '{route.AssetKey}'.");
+                    }
+                    else
+                    {
+                        var created = await createTask;
+                        await executionContext.SwitchToMainThreadAsync(CancellationToken.None);
+                        viewLease = created
+                            ?? throw new InvalidOperationException($"The provider could not create View '{route.AssetKey}'.");
+                    }
+                    pendingPreload = default;
+                    EnsureOpenRequestCurrent(request);
+                    if (shuttingDown || instance.State == ViewState.Destroyed)
+                    {
+                        throw new OperationCanceledException("The Navigator was shut down during view creation.");
+                    }
+                    instance.ViewLease = viewLease;
+                    viewLease = null;
+                }
+
+                PrepareAndEnableOpeningView(instance, route, viewModel, param);
+
+                EnsureOpenRequestCurrent(request);
+                if (!CommitOpenAndCheckReentrancy(instance, options, origin, request, out var replaced))
+                {
+                    routePath.Remove(route);
+                    return instance.Handle;
+                }
+
+                await OpenDependenciesAsync(route, DependencyTiming.AttachedAfter, instance, routePath, dependencies, request);
+                FinalizeOpenSuccess(instance, replaced, route, routePath, request);
+                return instance.Handle;
+            }
+            catch (Exception exception)
+            {
+                CleanupFailedOpen(route, instance, viewLease, pendingPreload, dependencies, request, routePath, exception);
+                throw;
+            }
+        }
+
+        bool TryReuseActive(
+            Route route,
+            ObservableObject viewModel,
+            object param,
+            OpenOptions options,
+            OpenOrigin origin,
+            ViewHandle owner,
+            HashSet<Route> routePath,
+            OpenRequest request,
+            out ViewHandle reusedHandle)
+        {
             EnsureOpenRequestCurrent(request);
             if (!TryEnterRoute(route, routePath))
             {
@@ -35,93 +164,152 @@ namespace FUI.Navigation
             }
 
             var existing = FindReusableActive(route);
-            if (existing != null)
+            if (existing == null)
             {
-                var snapshot = CaptureNavigationSnapshot();
-                try
-                {
-                    RebindExistingViewModel(existing, viewModel, options);
-                    CommitExistingOpen(existing, origin, owner);
-                    EnsureOpenRequestCurrent(request);
-                    routePath.Remove(route);
-                    return existing.Handle;
-                }
-                catch (Exception exception)
-                {
-                    RestoreNavigationSnapshot(snapshot, exception);
-                    routePath.Remove(route);
-                    throw;
-                }
+                reusedHandle = ViewHandle.Invalid;
+                return false;
             }
 
-            // RequiredBefore、页面本体和 AttachedAfter 共用同一回滚列表，任一步失败都按所有权逆序释放。
-            var dependencies = new List<ViewHandle>();
-            NavigationEntry instance = null;
-            IViewLease viewLease = null;
-            IPreloadLease pendingPreload = null;
+            var snapshot = CaptureNavigationSnapshot();
             try
             {
-                instance = TakeCachedInstance(route, origin, owner) ?? NewInstance(route, origin, owner);
-                RebindCachedViewModel(instance, viewModel);
-                AcquireOperationGate(instance, OperationPhase.Open);
-                OpenDependenciesSync(route, DependencyTiming.RequiredBefore, instance.Handle, routePath, dependencies, request);
-                instance.State = ViewState.Loading;
-                if (instance.Instance == null)
-                {
-                    pendingPreload = request == null ? TakePreload(route) : TakePreparedResource(request, route);
-                    viewLease = (request?.Provider ?? viewProvider).Create(route.Descriptor, pendingPreload)
-                        ?? throw new InvalidOperationException($"The provider could not create View '{route.AssetKey}'.");
-                    pendingPreload = null;
-                    instance.ViewLease = viewLease;
-                    viewLease = null;
-                }
-                // 结构准备、首次绑定与 OnOpen 属于同一次后端更新；几何读取仍可在批次内建立屏障。
-                var openingView = instance.Instance?.View ?? instance.ViewLease.View;
-                using ((openingView as IViewUpdate)?.BeginUpdate())
-                {
-                    if (instance.Instance == null)
-                    {
-                        (openingView as IViewInputScope)?.SetBlocksInputBehind(route.Descriptor.Settings.BlocksInputBehind);
-                        instance.Instance = route.Descriptor.CreateInstance(openingView, viewModel);
-                    }
-                    instance.State = ViewState.Opening;
-                    instance.Instance.Enable(param);
-                }
-                EnsureOpenRequestCurrent(request);
-                var replaced = CommitOpen(instance, options, origin);
-
-                OpenDependenciesSync(route, DependencyTiming.AttachedAfter, instance.Handle, routePath, dependencies, request);
-                foreach (var dependency in dependencies)
-                {
-                    instance.Dependencies.Add(dependency);
-                }
-
-                if (replaced != null && replaced != instance)
-                {
-                    Close(replaced.Handle);
-                }
-
-                EnsureOpenRequestCurrent(request);
-                StartEnterTransition(instance);
+                RebindExistingViewModel(existing, viewModel, options);
+                CommitExistingOpen(existing, origin, owner);
                 EnsureOpenRequestCurrent(request);
                 routePath.Remove(route);
-                return instance.Handle;
+                reusedHandle = existing.Handle;
+                return true;
             }
             catch (Exception exception)
             {
-                if (request == null)
-                {
-                    RestorePreload(route, pendingPreload);
-                }
-                else
-                {
-                    DisposePreparedResource(pendingPreload);
-                }
-                viewLease?.Dispose();
-                RollbackOpen(instance, dependencies, exception);
+                RestoreNavigationSnapshot(snapshot, exception);
                 routePath.Remove(route);
                 throw;
             }
+        }
+
+        void BeginNewOpen(
+            Route route,
+            ObservableObject viewModel,
+            OpenOrigin origin,
+            ViewHandle owner,
+            out NavigationEntry instance)
+        {
+            instance = TakeCachedInstance(route, origin, owner) ?? NewInstance(route, origin, owner);
+            RebindCachedViewModel(instance, viewModel);
+            AcquireOperationGate(instance, OperationPhase.Open);
+        }
+
+        PreparedResource TakeOpenResource(OpenRequest request, Route route)
+        {
+            if (request != null)
+            {
+                return TakePreparedResource(request, route);
+            }
+
+            var shared = TakePreload(route);
+            return new PreparedResource(shared, shared != null);
+        }
+
+        static void PrepareAndEnableOpeningView(
+            NavigationEntry instance,
+            Route route,
+            ObservableObject viewModel,
+            object param)
+        {
+            // 结构准备、首次绑定与 OnOpen 属于同一次后端更新；几何读取仍可在批次内建立屏障。
+            var openingView = instance.Instance?.View ?? instance.ViewLease.View;
+            using ((openingView as IViewUpdate)?.BeginUpdate())
+            {
+                if (instance.Instance == null)
+                {
+                    (openingView as IViewInputScope)?.SetBlocksInputBehind(route.Descriptor.Settings.BlocksInputBehind);
+                    instance.Instance = route.Descriptor.CreateInstance(openingView, viewModel);
+                }
+                instance.State = ViewState.Opening;
+                instance.Instance.Enable(param);
+            }
+        }
+
+        bool CommitOpenAndCheckReentrancy(
+            NavigationEntry instance,
+            OpenOptions options,
+            OpenOrigin origin,
+            OpenRequest request,
+            out NavigationEntry replaced)
+        {
+            if (shuttingDown
+                || !CanNavigate(instance.State)
+                || !entries.TryGetValue(instance.Handle, out var active)
+                || !ReferenceEquals(active, instance))
+            {
+                replaced = null;
+                if (shuttingDown || instance.State != ViewState.Closing)
+                {
+                    ReleaseDependencies(instance);
+                }
+                EnsureOpenRequestCurrent(request);
+                return false;
+            }
+
+            var commitVersion = instance.OperationVersion;
+            replaced = CommitOpen(instance, options, origin);
+            if (!shuttingDown && IsCurrent(instance, commitVersion) && CanNavigate(instance.State))
+            {
+                return true;
+            }
+
+            // OnFocus 若重入关闭或 Shutdown 当前页面，不再挂接 AttachedAfter 依赖，并清理未闭合依赖。
+            if (shuttingDown || instance.State != ViewState.Closing)
+            {
+                ReleaseDependencies(instance);
+            }
+            EnsureOpenRequestCurrent(request);
+            return false;
+        }
+
+        void FinalizeOpenSuccess(
+            NavigationEntry instance,
+            NavigationEntry replaced,
+            Route route,
+            HashSet<Route> routePath,
+            OpenRequest request)
+        {
+            if (replaced != null && replaced != instance)
+            {
+                Close(replaced.Handle);
+            }
+
+            EnsureOpenRequestCurrent(request);
+            StartEnterTransition(instance);
+            EnsureOpenRequestCurrent(request);
+            routePath.Remove(route);
+        }
+
+        void CleanupFailedOpen(
+            Route route,
+            NavigationEntry instance,
+            IViewLease viewLease,
+            PreparedResource pendingPreload,
+            List<ViewHandle> dependencies,
+            OpenRequest request,
+            HashSet<Route> routePath,
+            Exception exception)
+        {
+            if (pendingPreload.Lease != null)
+            {
+                if (request == null || (pendingPreload.FromSharedPreload && CanRestoreSharedPreload(request)))
+                {
+                    RestorePreload(route, pendingPreload.Lease);
+                }
+                else
+                {
+                    DisposePreparedResource(pendingPreload.Lease);
+                }
+            }
+            viewLease?.Dispose();
+            RollbackOpen(instance, dependencies, exception);
+            routePath.Remove(route);
         }
 
         NavigationEntry NewInstance(Route route, OpenOrigin origin, ViewHandle owner)
@@ -206,7 +394,8 @@ namespace FUI.Navigation
         void StartEnterTransition(NavigationEntry instance)
         {
             var version = instance.OperationVersion;
-            var transition = instance.Route.Descriptor.Settings.EnterTransitionProvider?.Get(instance.Instance.View);
+            var transition = instance.Route.Descriptor.Settings.EnterTransitionProvider?.Get(instance.Instance.View)
+                ?? (instance.Instance.View as IViewTransitionSource)?.EnterTransition;
             if (!IsCurrent(instance, version) || !CanNavigate(instance.State))
             {
                 return;
@@ -223,17 +412,28 @@ namespace FUI.Navigation
 
             if (transition != null && IsCurrent(instance, version) && CanNavigate(instance.State))
             {
+                instance.ActiveTransition = transition;
                 _ = CompleteOpenTransitionAsync(instance, version, transition);
             }
         }
 
         async Task CompleteOpenTransitionAsync(NavigationEntry instance, int version, ITransition transition)
         {
-            await PlayTransitionSafelyAsync(instance, version, "OpenTransition", transition, CancellationToken.None);
-            await executionContext.SwitchToMainThreadAsync();
-            if (IsCurrent(instance, version) && instance.State == ViewState.Opening)
+            try
             {
-                instance.State = ViewState.Open;
+                await PlayTransitionSafelyAsync(instance, version, "OpenTransition", transition, CancellationToken.None);
+                await executionContext.SwitchToMainThreadAsync();
+                if (IsCurrent(instance, version) && instance.State == ViewState.Opening)
+                {
+                    instance.State = ViewState.Open;
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(instance.ActiveTransition, transition))
+                {
+                    instance.ActiveTransition = null;
+                }
             }
         }
 
@@ -257,7 +457,7 @@ namespace FUI.Navigation
             instance.Instance.Interactable = false;
             try
             {
-                StopTransition(instance.Route.Descriptor.Settings.EnterTransitionProvider, instance.Instance.View);
+                StopActiveTransition(instance);
             }
             catch (Exception exception)
             {
@@ -277,8 +477,18 @@ namespace FUI.Navigation
         {
             if (transition != null)
             {
-                await PlayTransitionSafelyAsync(instance, version, "CloseTransition", transition, cancellationToken);
-                await executionContext.SwitchToMainThreadAsync(CancellationToken.None);
+                try
+                {
+                    await PlayTransitionSafelyAsync(instance, version, "CloseTransition", transition, cancellationToken);
+                    await executionContext.SwitchToMainThreadAsync(CancellationToken.None);
+                }
+                finally
+                {
+                    if (ReferenceEquals(instance.ActiveTransition, transition))
+                    {
+                        instance.ActiveTransition = null;
+                    }
+                }
             }
             if (!IsCurrent(instance, version) || instance.State != ViewState.Closing)
             {
@@ -287,15 +497,20 @@ namespace FUI.Navigation
             }
 
             Exception failure = null;
+            var canceledOnly = false;
             try
             {
-                await instance.Instance.DisableAsync(cancellationToken);
+                await instance.Instance.DisableAsync(cancellationToken, switchToMainThreadNoCancel);
                 await executionContext.SwitchToMainThreadAsync(CancellationToken.None);
             }
             catch (Exception exception)
             {
                 failure = exception;
-                LogFailure(instance, "OnClose", exception, "Continue destruction");
+                canceledOnly = exception is OperationCanceledException && cancellationToken.IsCancellationRequested;
+                if (!canceledOnly)
+                {
+                    LogFailure(instance, "OnClose", exception, "Continue destruction");
+                }
             }
 
             if (!IsCurrent(instance, version) || instance.State != ViewState.Closing)
@@ -308,9 +523,9 @@ namespace FUI.Navigation
             ReleaseDependencies(instance);
             ReleaseOperationGate(instance, version);
             var layer = instance.Route.Descriptor.Settings.Layer;
-            if (failure != null || !TryCacheInstance(instance))
+            if ((failure != null && !canceledOnly) || !TryCacheInstance(instance))
             {
-                DestroyInstance(instance, failure == null ? "Close" : "CloseAfterFailure");
+                DestroyInstance(instance, failure == null || canceledOnly ? "Close" : "CloseAfterFailure");
             }
             ReorderLayer(layer);
             if (instance.Route.Descriptor.Settings.BlocksInputBehind && GetFocused()?.Instance is { Interactable: true } focused)
@@ -347,13 +562,15 @@ namespace FUI.Navigation
                 activeOrder.Remove(instance.Handle);
                 history.Remove(instance.Handle);
                 instance.State = ViewState.Destroyed;
-                terminalStates[instance.Handle] = ViewState.Destroyed;
+                RecordTerminalState(instance.Handle, ViewState.Destroyed);
             }
         }
 
         void RollbackOpen(NavigationEntry instance, List<ViewHandle> dependencies, Exception exception)
         {
-            if (instance != null)
+            if (instance != null
+                && entries.TryGetValue(instance.Handle, out var current)
+                && ReferenceEquals(current, instance))
             {
                 instance.OperationVersion++;
                 instance.State = ViewState.Failed;
@@ -385,7 +602,7 @@ namespace FUI.Navigation
                 }
                 instance.ViewLease = null;
                 entries.Remove(instance.Handle);
-                terminalStates[instance.Handle] = ViewState.Failed;
+                RecordTerminalState(instance.Handle, ViewState.Failed);
             }
 
             for (var index = dependencies.Count - 1; index >= 0; index--)

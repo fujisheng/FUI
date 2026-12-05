@@ -24,8 +24,8 @@ namespace {manifestNamespace}
     {{
         public static FUI.Infrastructure.Binding.BindingManifest Info => new FUI.Infrastructure.Binding.BindingManifest
         {{
-            viewModelType = ""{info.viewModelType}"",
-            viewName = ""{info.viewName}"",
+            viewModelType = @""{EscapeVerbatim(info.viewModelType)}"",
+            viewName = @""{EscapeVerbatim(info.viewName)}"",
             properties = new List<FUI.Infrastructure.Binding.PropertyBindingDescriptor>
             {{
 {propertyBindingList}
@@ -106,7 +106,7 @@ namespace {manifestNamespace}
         {
             return $@"new FUI.Infrastructure.Binding.ElementTargetDescriptor
 {{
-    path = @""{info.path}"",
+    path = @""{EscapeVerbatim(info.path)}"",
     type = ""{info.type}"",
     propertyType = ""{info.propertyType}"",
     propertyName = ""{info.propertyName}"",
@@ -143,7 +143,7 @@ namespace {manifestNamespace}
 
             return $@"new FUI.Infrastructure.Binding.CommandTargetDescriptor
 {{
-    path = @""{info.path}"",
+    path = @""{EscapeVerbatim(info.path)}"",
     type = ""{info.type}"",
     propertyName = ""{info.propertyName}"",
     parameters = {parameters}
@@ -162,11 +162,13 @@ namespace {manifestNamespace}
 
             return $@"new FUI.Infrastructure.Binding.SourceLocation
 {{
-    path = @""{info.path}"",
+    path = @""{EscapeVerbatim(info.path)}"",
     line = {info.line},
     column = {info.column}
 }}";
         }
+
+        static string EscapeVerbatim(string value) => value?.Replace("\"", "\"\"") ?? string.Empty;
         #endregion
     }
 }

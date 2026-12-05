@@ -12,7 +12,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 从显式页面目录和宿主资源构造视图，不参与业务绑定或 Presenter 生命周期。
     /// </summary>
-    public sealed class ViewProvider : IViewProvider
+    public sealed class ViewProvider : IRoutedViewProvider
     {
         readonly Stage stage;
         readonly ViewCatalog catalog;
@@ -25,6 +25,10 @@ namespace FUI.Rendering.URUI
             this.assets = assets ?? throw new ArgumentNullException(nameof(assets));
             this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
             stage.UIClock = clock;
+        }
+        public bool CanHandle(RouteDescriptor route)
+        {
+            return route != null && catalog.Contains(route.ViewModelType);
         }
         public IViewLease Create(RouteDescriptor route, IPreloadLease preload = null)
         {

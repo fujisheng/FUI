@@ -9,7 +9,7 @@ namespace FUI.Rendering.UGUI.Elements
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("FUI/Elements/Interaction")]
-    public class InteractionElement : RectTransformElement, IPointerDragElement, IPointerDragCancellationElement, IPointerContactElement,
+    public class InteractionElement : RectTransformElement, IPointerDragElement, IPointerContactElement,
         IPointerEnterHandler, IPointerExitHandler, IPointerMoveHandler, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler,
         IBeginDragHandler, IDragHandler, IEndDragHandler, IDropHandler, IScrollHandler,
         ISelectHandler, IDeselectHandler, IMoveHandler, ISubmitHandler, ICancelHandler

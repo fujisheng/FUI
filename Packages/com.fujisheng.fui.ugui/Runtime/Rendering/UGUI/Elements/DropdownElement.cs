@@ -42,10 +42,19 @@ namespace FUI.Rendering.UGUI.Elements
         /// <summary>下拉列表的淡出速度。</summary>
         public BindableProperty<float> AlphaFadeSpeed { get; private set; }
 
+        /// <summary>是否允许多选；支持多选的后端会覆写此属性。</summary>
+        public BindableProperty<bool> MultiSelect { get; private set; }
+
         /// <summary>用户修改选项时触发。</summary>
         public Command<int> OnValueChanged { get; private set; }
 
         Command<int> IDropdownElement.ValueChanged => OnValueChanged;
+
+        /// <summary>创建多选能力属性；默认禁用并仅由支持多选的后端绑定。</summary>
+        protected virtual BindableProperty<bool> CreateMultiSelectProperty()
+        {
+            return CreateProperty(false, null);
+        }
 
         protected override void OnInitialize()
         {
@@ -53,6 +62,7 @@ namespace FUI.Rendering.UGUI.Elements
             Value = CreateProperty(ValueValue, (oldValue, newValue) => SetValueWithoutNotify(newValue));
             Options = CreateProperty(ReadOptions(), (oldValue, newValue) => ReplaceOptions(newValue));
             AlphaFadeSpeed = CreateProperty(AlphaFadeSpeedValue, (oldValue, newValue) => AlphaFadeSpeedValue = newValue);
+            MultiSelect = CreateMultiSelectProperty();
             OnValueChanged = Track(new Command<int>());
             AddValueChangedListener(HandleValueChanged);
             TrackCleanup(() => RemoveValueChangedListener(HandleValueChanged));

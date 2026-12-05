@@ -29,7 +29,7 @@ namespace FUI.Generators
                 var code = BuildContextInfoCode(bindingInfo, manifestNamespace);
                 code = Utility.FormatCode(code);
                 var viewNameFormat = string.IsNullOrEmpty(bindingInfo.viewName) ? "Empty" : bindingInfo.viewName;
-                var fileName = $"{bindingInfo.viewModelType}.{viewNameFormat}.BindingInfo.g";
+                var fileName = $"{Utility.SanitizeFileHint(bindingInfo.viewModelType)}.{Utility.SanitizeFileHint(viewNameFormat)}.BindingInfo.g";
                 context.AddSource(fileName, code);
             }
         }

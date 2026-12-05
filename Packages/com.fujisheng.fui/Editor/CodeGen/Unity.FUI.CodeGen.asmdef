@@ -1,0 +1,27 @@
+{
+    "name": "Unity.FUI.CodeGen",
+    "rootNamespace": "Unity.FUI.CodeGen",
+    "references": [],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "Mono.Cecil.dll",
+        "Mono.Cecil.Pdb.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "FUI_CECIL"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.nuget.mono-cecil",
+            "expression": "1.11.0",
+            "define": "FUI_CECIL"
+        }
+    ],
+    "noEngineReferences": false
+}

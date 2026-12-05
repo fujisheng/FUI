@@ -10,7 +10,7 @@ namespace FUI.Rendering.UGUI.Elements
     [DisallowMultipleComponent]
     [RequireComponent(typeof(Image))]
     [AddComponentMenu("FUI/Elements/Image")]
-    public class ImageElement : GraphicElement<Image>, IImageElement, IMaterialSourceElement
+    public class ImageElement : GraphicElement<Image>, IImageElement
     {
         AssetSourceSlot<Sprite> spriteSlot;
         AssetSourceSlot<Material> materialSlot;

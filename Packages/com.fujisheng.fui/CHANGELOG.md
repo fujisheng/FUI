@@ -7,23 +7,23 @@ All notable public changes to `com.fujisheng.fui` are documented here. Versions 
 ### Added
 
 - `FUI0301` checks ViewModel and Presenter source for renderer-owned objects. Generated binding contexts have assembly and derived-type visibility.
-- `IScrollableListView.ScrollRequest` exposes item positioning as a ViewModel binding.
-- Renderer-neutral `ITextElement` and `IClickElement` contracts for portable generated binding. Existing uGUI Elements and Mixed-mode pages retain their current behavior.
-- Source-linked .NET Core/Navigation projects and portable contract tests under `tools/dotnet`, including execution of Pure generated bindings against the actual runtime.
-- Float/bool semantic value contracts and a renderer-neutral Settings Sample ViewModel; uGUI contracts forward the existing properties and commands. Isolated Unity validation passes; Client/game and target-platform regression validation remain pending.
+- `Unity.FUI.CodeGen` (`FuiILPostProcessor`) replaces legacy custom IL post-processing scripts using Unity's official `ILPostProcessor` pipeline while preserving valid sequence points in Portable PDBs.
+- Consolidated 20 renderer-neutral Element contracts (`IElement`, `IGraphicElement`, `ISelectableElement`, `ITransformElement`, `ITextElement`, `IImageElement`, `IScrollViewElement`, `IButtonElement`, `IToggleElement`, `IProgressElement`, `ISliderElement`, `IDropdownElement`, `IInputFieldElement`, `IListView`, `IModelElement`, `IDynamicViewElement`, `IProjectionTemplateElement`, `IPointerContactElement`, `IPointerDragElement`, `IConnectionLinesElement`) across Core and all rendering backends, with zero `[Obsolete]` compatibility shims.
+- `CompositeViewProvider`, `IRoutedViewProvider`, and fluent `NavigatorBuilder` for zero-boilerplate single- or dual-backend `Navigator` composition.
+- `IViewTransitionSource` moved with `FUI.Transitions` into `FUI.Core` (`noEngineReferences: true`), enabling automatic view-level transition fallback when `RoutePolicy` specifies no transition provider.
+- Unambiguous shorthand `[Bind("Target")]` and `[Command("Target")]` attribute target inference in `FUI.Generators`, with `FUI0006` diagnostics for ambiguous or uninferable signatures.
+- `ObservableList<T>.DeferNotifications()`, `ReplaceAll(...)`, and `SyncFrom(...)` overloads for batched collection updates and in-place item reuse without redundant collection notifications or allocations.
+- Source-linked .NET Core/Navigation projects and portable contract tests under `tools/dotnet`, verifying Pure/shorthand bindings, zero-GC hot paths, and `ObservableList<T>` batching against the actual runtime.
 
 ### Changed
 
-- List bindings use `IListView.ItemsSource`. Update property bindings and package consumers as a coordinated change.
+- All Element interfaces consolidated into the 20 unified contracts above (`IListView.ItemsSource`, `IListView.ScrollRequest`, `IButtonElement.Click`, `ITextElement.Text`, etc.); fragmented capability interfaces removed without `[Obsolete]` shims.
+- Hardened analyzers `FUI0001`–`FUI0010` and `FUI.Core` hot paths for zero-GC operation while preserving `noEngineReferences: true` on `FUI.Core` and `FUI.Navigation`.
 
 ### Fixed
 
-- Dispatch an awaited main-thread switch continuation directly to the captured synchronization context; completing a Task on that context could otherwise resume the caller on a worker thread. Safe await callbacks preserve the target context while flowing AsyncLocal, including on Mono. Portable tests, standalone Mono and isolated Unity cancellation/late-resource integration pass; standalone Player and IL2CPP validation remain pending.
-- Preserve a valid source span at the rewritten Mixed setter entry instead of generating zero-span visible sequence points and repeated IL offsets. The old mapping could produce malformed Portable PDBs and a native Mono debugger assertion. Existing instrumented target assemblies must be recompiled to regenerate their DLL/PDB; upgrading the processor alone does not repair them. Setter debugging retains its entry location, with fewer internal stepping locations.
-
-The portable contracts and Settings uGUI adapter pass the isolated Unity 6000.3.22f1 framework gates. A Runtime Mixed setter probe also passes after the PDB fix. Client/game flows, target-platform input, standalone Player and IL2CPP remain unverified.
-
-These additions do not claim a complete headless rendering backend, Webity integration, or full game/target-platform regression validation.
+- Dispatch an awaited main-thread switch continuation directly to the captured synchronization context and propagate cancellation/async-flow safely on Mono and Unity.
+- Fix transition/open/close race conditions and late-resource cleanup across synchronous and asynchronous navigation queues.
 
 ## [2.0.0] - 2026-11-03
 

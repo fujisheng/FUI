@@ -1,7 +1,7 @@
 {
   "name": "FUI.RedDot.Editor",
   "rootNamespace": "FUI.RedDot.Editor",
-  "references": ["FUI.RedDot", "FUI.RedDot.UGUI"],
+  "references": ["FUI.RedDot", "FUI.RedDot.Unity"],
   "includePlatforms": ["Editor"],
   "excludePlatforms": [],
   "allowUnsafeCode": false,

@@ -2,6 +2,7 @@
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
+using System;
 using System.Linq;
 using FUI.Generators;
 
@@ -72,7 +73,6 @@ namespace FUI.Analyzer.AttributeBinding
         /// <summary>
         /// 分析一个属性的绑定标签是否合法
         /// </summary>
-        /// <param name="context"></param>
         void AnalyzeProperty(SyntaxNodeAnalysisContext context)
         {
             if (!(context.Node is PropertyDeclarationSyntax property))
@@ -80,90 +80,186 @@ namespace FUI.Analyzer.AttributeBinding
                 return;
             }
 
+            var propertyType = context.SemanticModel.GetTypeInfo(property.Type).Type;
             var attributes = property.AttributeLists.SelectMany((list) => list.Attributes);
             foreach (var attribute in attributes)
             {
                 if (context.SemanticModel.GetTypeInfo(attribute).Type.IsType(typeof(FUI.Binding.BindAttribute)))
                 {
-                    AnalyzePropertyAttribute(context, property, attribute);
+                    AnalyzePropertyAttribute(context, propertyType, attribute);
                 }
             }
         }
 
         /// <summary>
-        /// 分析属性的绑定标签是否合法
+        /// 分析标记 [ObservableProperty] 的字段上的绑定标签是否合法
         /// </summary>
-        void AnalyzePropertyAttribute(SyntaxNodeAnalysisContext context, PropertyDeclarationSyntax property, AttributeSyntax attribute)
+        void AnalyzeField(SyntaxNodeAnalysisContext context)
         {
-            //解析Binding标签  判断是否合法
-            var propertyType = context.SemanticModel.GetTypeInfo(property.Type).Type;
-            var converterInfo = GetConverterType(context, attribute);
-            var targetPropertyType = GetTargetPropertyType(context, attribute);
+            if (!(context.Node is FieldDeclarationSyntax field))
+            {
+                return;
+            }
 
-            //如果为空则返回
+            if (!FUI.Generators.Utility.HasAttribute(field.AttributeLists, "ObservableProperty", "ObservablePropertyAttribute"))
+            {
+                return;
+            }
+
+            var fieldType = context.SemanticModel.GetTypeInfo(field.Declaration.Type).Type;
+            var attributes = field.AttributeLists.SelectMany((list) => list.Attributes);
+            foreach (var attribute in attributes)
+            {
+                if (context.SemanticModel.GetTypeInfo(attribute).Type.IsType(typeof(FUI.Binding.BindAttribute)))
+                {
+                    AnalyzePropertyAttribute(context, fieldType, attribute);
+                }
+            }
+        }
+
+        /// <summary>
+        /// 分析成员绑定标签是否合法
+        /// </summary>
+        void AnalyzePropertyAttribute(SyntaxNodeAnalysisContext context, ITypeSymbol propertyType, AttributeSyntax attribute)
+        {
+            var bindingMode = GetBindingMode(context.SemanticModel, attribute);
+            var converter = GetConverterInfo(context, attribute, bindingMode);
+            var targetPropertyType = GetTargetPropertyType(context, attribute, propertyType, converter);
+
             if (propertyType == null || targetPropertyType == null)
             {
                 return;
             }
 
-            //如果属性和目标值类型都是可绑定列表，不进行下面的判断
-            if (propertyType.IsObservableList() && targetPropertyType.IsObservableList())
+            if (!converter.hasConverter
+                && bindingMode == BindingMode.OneWay
+                && propertyType.IsObservableList()
+                && targetPropertyType.IsObservableList())
             {
                 return;
             }
 
-            if (converterInfo == default)
+            var needsForward = bindingMode.HasFlag(BindingMode.OneWay);
+            var needsBackward = bindingMode.HasFlag(BindingMode.OneWayToSource);
+
+            if (!converter.hasConverter)
             {
-                //如果没有转换器且属性类型无法转换成目标值类型
-                if (!propertyType.Extends(targetPropertyType))
+                if (needsForward && !context.Compilation.CanConvertTo(propertyType, targetPropertyType))
                 {
-                    var diagnostic = Diagnostic.Create(PropertyToTargetWithoutConverterRule, attribute.GetLocation(), propertyType, targetPropertyType);
-                    context.ReportDiagnostic(diagnostic);
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        PropertyToTargetWithoutConverterRule,
+                        attribute.GetLocation(),
+                        propertyType,
+                        targetPropertyType));
+                    return;
+                }
+
+                if (needsBackward && !context.Compilation.CanConvertTo(targetPropertyType, propertyType))
+                {
+                    context.ReportDiagnostic(Diagnostic.Create(
+                        PropertyToTargetWithoutConverterRule,
+                        attribute.GetLocation(),
+                        targetPropertyType,
+                        propertyType));
+                }
+                return;
+            }
+
+            if (!converter.isValid)
+            {
+                return;
+            }
+
+            if (needsForward
+                && (!context.Compilation.CanConvertTo(propertyType, converter.forwardSource)
+                    || !context.Compilation.CanConvertTo(converter.forwardTarget, targetPropertyType)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    PropertyToTargetWithConverterRule,
+                    attribute.GetLocation(),
+                    propertyType,
+                    converter.forwardSource,
+                    converter.forwardTarget,
+                    targetPropertyType));
+                return;
+            }
+
+            if (needsBackward
+                && (!context.Compilation.CanConvertTo(targetPropertyType, converter.backwardTarget)
+                    || !context.Compilation.CanConvertTo(converter.backwardSource, propertyType)))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(
+                    PropertyToTargetWithConverterRule,
+                    attribute.GetLocation(),
+                    targetPropertyType,
+                    converter.backwardTarget,
+                    converter.backwardSource,
+                    propertyType));
+            }
+        }
+
+        static BindingMode GetBindingMode(SemanticModel semanticModel, AttributeSyntax attribute)
+        {
+            if (attribute?.ArgumentList == null)
+            {
+                return BindingMode.OneWay;
+            }
+
+            foreach (var arg in attribute.ArgumentList.Arguments)
+            {
+                var argType = semanticModel.GetTypeInfo(arg.Expression).Type;
+                if (argType != null && argType.ToDisplayString() == "FUI.Binding.BindingMode")
+                {
+                    var constValue = semanticModel.GetConstantValue(arg.Expression);
+                    if (constValue.HasValue && constValue.Value != null)
+                    {
+                        return (BindingMode)Convert.ToInt32(constValue.Value);
+                    }
                 }
             }
-            else
-            {
-                //如果有转换器，但是无法将属性类型转换成转换器源类型，或无法将转换器目标类型转换成绑定目标值类型
-                if (!propertyType.Extends(converterInfo.sourceType)
-                    || !converterInfo.targetType.Extends(targetPropertyType))
-                {
-                    var diagnostic = Diagnostic.Create(PropertyToTargetWithConverterRule, attribute.GetLocation(), propertyType, converterInfo.sourceType, converterInfo.targetType, targetPropertyType);
-                    context.ReportDiagnostic(diagnostic);
-                }
-            }
+
+            return BindingMode.OneWay;
         }
 
         /// <summary>
         /// 获取绑定目标属性的类型信息
         /// </summary>
-        TypeInfo? GetTargetPropertyTypeInfo(SyntaxNodeAnalysisContext context, AttributeSyntax attribute, out MemberAccessExpressionSyntax memberAccess)
+        ITypeSymbol GetTargetPropertyTypeInfo(
+            SyntaxNodeAnalysisContext context,
+            AttributeSyntax attribute,
+            out MemberAccessExpressionSyntax memberAccess,
+            bool emitMissingTargetDiagnostic = true)
         {
             memberAccess = null;
+            if (attribute.ArgumentList == null)
+            {
+                return null;
+            }
 
-            //找到nameof
             var targetArgs = attribute.ArgumentList.Arguments
                 .FirstOrDefault((item) => item.Expression is InvocationExpressionSyntax invocation
                 && invocation.Expression.ToString() == "nameof");
 
-            //如果没有找到则报错
             if (targetArgs == null)
             {
-                var diagnostic = Diagnostic.Create(TargetMustBeNameOfRule, attribute.GetLocation());
-                context.ReportDiagnostic(diagnostic);
+                if (emitMissingTargetDiagnostic)
+                {
+                    var diagnostic = Diagnostic.Create(TargetMustBeNameOfRule, attribute.GetLocation());
+                    context.ReportDiagnostic(diagnostic);
+                }
                 return null;
             }
 
-            //找到nameof 里面的成员访问
             var targetInvocationArgs = targetArgs.Expression as InvocationExpressionSyntax;
-            memberAccess = targetInvocationArgs.ArgumentList.Arguments[0].ChildNodes().OfType<MemberAccessExpressionSyntax>().FirstOrDefault();
+            memberAccess = targetInvocationArgs.ArgumentList.Arguments.FirstOrDefault()?.Expression as MemberAccessExpressionSyntax
+                ?? targetInvocationArgs.ArgumentList.Arguments.FirstOrDefault()?.ChildNodes().OfType<MemberAccessExpressionSyntax>().FirstOrDefault();
             if (memberAccess == null)
             {
                 return null;
             }
 
-            // 判断目标类型是否是继承自IElement
-            var targetTypeInfo = context.SemanticModel.GetTypeInfo(memberAccess.Expression);
-            var elementTypeSymbol = targetTypeInfo.Type as INamedTypeSymbol;
+            var elementTypeSymbol = context.SemanticModel.GetSymbolInfo(memberAccess.Expression).Symbol as INamedTypeSymbol
+                ?? context.SemanticModel.GetTypeInfo(memberAccess.Expression).Type as INamedTypeSymbol;
 
             if (elementTypeSymbol == null || !elementTypeSymbol.Extends(typeof(FUI.Rendering.IElement)))
             {
@@ -172,48 +268,97 @@ namespace FUI.Analyzer.AttributeBinding
                 return null;
             }
 
-            // 检查第一个参数（元素路径）允许为常量字符串（const 或 字面量）
             var elementPath = FUI.Analyzer.Utility.FindFirstStringConstantArgument(context.SemanticModel, attribute);
             if (string.IsNullOrEmpty(elementPath))
             {
-                // 与生成器保持一致：如果没有常量字符串路径，则该绑定信息无效
                 return null;
             }
 
-            return context.SemanticModel.GetTypeInfo(memberAccess.Name);
+            var memberType = context.SemanticModel.GetTypeInfo(memberAccess.Name).Type;
+            if (memberType == null)
+            {
+                var symbol = context.SemanticModel.GetSymbolInfo(memberAccess).Symbol;
+                memberType = (symbol as IPropertySymbol)?.Type ?? (symbol as IFieldSymbol)?.Type;
+            }
+
+            return memberType;
         }
 
         /// <summary>
         /// 获取目标绑定属性的值类型
         /// </summary>
-        INamedTypeSymbol GetTargetPropertyType(SyntaxNodeAnalysisContext context, AttributeSyntax attribute)
+        ITypeSymbol GetTargetPropertyType(
+            SyntaxNodeAnalysisContext context,
+            AttributeSyntax attribute,
+            ITypeSymbol propertyType,
+            (bool hasConverter, bool isValid, ITypeSymbol forwardSource, ITypeSymbol forwardTarget, ITypeSymbol backwardSource, ITypeSymbol backwardTarget) converter)
         {
-            //判断目标成员类型是否是BindableProperty
-            var targetPropertyTypeInfo = GetTargetPropertyTypeInfo(context, attribute, out var memberAccess);
-            if(targetPropertyTypeInfo == null)
+            ITypeSymbol targetPropertyType = null;
+            MemberAccessExpressionSyntax memberAccess = null;
+
+            if (BindingInference.IsShorthandBindAttribute(context.SemanticModel, attribute))
             {
-                return default;
+                targetPropertyType = GetTargetPropertyTypeInfo(context, attribute, out memberAccess, emitMissingTargetDiagnostic: false);
+                if (targetPropertyType == null)
+                {
+                    if (converter.hasConverter && !converter.isValid)
+                    {
+                        return null;
+                    }
+
+                    var elementPath = FUI.Analyzer.Utility.FindFirstStringConstantArgument(context.SemanticModel, attribute);
+                    if (string.IsNullOrEmpty(elementPath))
+                    {
+                        return null;
+                    }
+
+                    var effectiveValueType = converter.hasConverter
+                        ? (converter.forwardTarget ?? converter.backwardTarget)
+                        : propertyType;
+
+                    if (BindingInference.TryInferPropertyTarget(
+                        context.Compilation,
+                        effectiveValueType,
+                        out _,
+                        out var inferredProperty))
+                    {
+                        targetPropertyType = inferredProperty.Type;
+                    }
+                    else
+                    {
+                        context.ReportDiagnostic(Diagnostic.Create(TargetMustBeNameOfRule, attribute.GetLocation()));
+                        return null;
+                    }
+                }
+            }
+            else
+            {
+                targetPropertyType = GetTargetPropertyTypeInfo(context, attribute, out memberAccess);
             }
 
-            //如果不是则报错
-            if(!targetPropertyTypeInfo.Value.Type.IsBindableProperty(out var targetValueType))
+            if (targetPropertyType == null)
             {
-                var diagnostic = Diagnostic.Create(TargetPropertyNotBindableRule, memberAccess.Name.GetLocation(), targetPropertyTypeInfo.Value.Type);
+                return null;
+            }
+
+            if (!targetPropertyType.IsBindableProperty(out var targetValueType))
+            {
+                var location = memberAccess != null ? memberAccess.Name.GetLocation() : attribute.GetLocation();
+                var diagnostic = Diagnostic.Create(TargetPropertyNotBindableRule, location, targetPropertyType);
                 context.ReportDiagnostic(diagnostic);
                 return null;
             }
 
-            //获取目标成员值类型
-            return targetValueType as INamedTypeSymbol;
+            return targetValueType;
         }
 
         /// <summary>
-        /// 获取绑定的转换器源类型和目标类型
+        /// 解析与验证值转换器支持的绑定方向及源/目标类型。
         /// </summary>
-        (INamedTypeSymbol sourceType, INamedTypeSymbol targetType) GetConverterType(SyntaxNodeAnalysisContext context, AttributeSyntax attribute)
+        (bool hasConverter, bool isValid, ITypeSymbol forwardSource, ITypeSymbol forwardTarget, ITypeSymbol backwardSource, ITypeSymbol backwardTarget)
+            GetConverterInfo(SyntaxNodeAnalysisContext context, AttributeSyntax attribute, BindingMode bindingMode)
         {
-            //找到typeof
-            var converterTypeOf = attribute.ArgumentList.Arguments
+            var converterTypeOf = attribute.ArgumentList?.Arguments
                 .FirstOrDefault((item) => item.Expression is TypeOfExpressionSyntax);
 
             if (converterTypeOf == null)
@@ -221,20 +366,27 @@ namespace FUI.Analyzer.AttributeBinding
                 return default;
             }
 
-            //找到对应的类型
             var typeofExpression = converterTypeOf.Expression as TypeOfExpressionSyntax;
             var typeInfo = context.SemanticModel.GetTypeInfo(typeofExpression.Type);
-
-            //判断是否继承自IValueConverter<>
-            if(!typeInfo.Type.IsValueConverter(out var sourceType, out var targetType))
+            var converterType = typeInfo.Type;
+            if (converterType == null)
             {
-                var diagnostic = Diagnostic.Create(ConverterNotIConverterRule, typeofExpression.Type.GetLocation(), typeInfo.Type);
-                context.ReportDiagnostic(diagnostic);
-                return default;
+                return (true, false, null, null, null, null);
             }
 
-            //返回其sourcesType和targetType
-            return (sourceType as INamedTypeSymbol, targetType as INamedTypeSymbol);
+            var needsForward = bindingMode.HasFlag(BindingMode.OneWay);
+            var needsBackward = bindingMode.HasFlag(BindingMode.OneWayToSource);
+            var hasForward = converterType.TryGetForwardValueConverter(out var forwardSource, out var forwardTarget);
+            var hasBackward = converterType.TryGetBackwardValueConverter(out var backwardSource, out var backwardTarget);
+
+            if ((needsForward && !hasForward) || (needsBackward && !hasBackward))
+            {
+                var diagnostic = Diagnostic.Create(ConverterNotIConverterRule, typeofExpression.Type.GetLocation(), converterType);
+                context.ReportDiagnostic(diagnostic);
+                return (true, false, null, null, null, null);
+            }
+
+            return (true, true, forwardSource, forwardTarget, backwardSource, backwardTarget);
         }
     }
 }

@@ -6,7 +6,7 @@ using URUI.Documents;
 
 namespace FUI.Rendering.URUI
 {
-    public partial class ElementAdapter : IWorldPositionElement, IQuaternionRotationElement, ILocalQuaternionRotationElement, IExternalValueSource
+    public partial class ElementAdapter : IExternalValueSource
     {
         bool spatialInitialized;
         bool spatialNeedsInitialRead;
@@ -53,6 +53,44 @@ namespace FUI.Rendering.URUI
             {
                 EnsureSpatialValues();
                 return localRotationValue;
+            }
+        }
+        BindableProperty<ScrollPoint> anchoredPositionValue;
+        /// <summary>锚点平面坐标（兼容 UGUI AnchoredPosition 语义，读写映射到本地平面偏移）。</summary>
+        public virtual BindableProperty<ScrollPoint> AnchoredPositionValue
+        {
+            get
+            {
+                EnsureSpatialValues();
+                return anchoredPositionValue ??= SpatialProperty(
+                    new ScrollPoint(localPositionValue.Value.x, localPositionValue.Value.y),
+                    value =>
+                    {
+                        if (!float.IsFinite(value.x) || !float.IsFinite(value.y))
+                        {
+                            throw new System.ArgumentOutOfRangeException(nameof(value), "Anchored position must be finite.");
+                        }
+                        SchedulePosition(new SpatialValue(value.x, value.y, localPositionValue.Value.z), false);
+                    });
+            }
+        }
+        BindableProperty<PointerPosition> screenPositionValue;
+        /// <summary>屏幕坐标系位置，转发到世界 UI 平面的定位逻辑。</summary>
+        public virtual BindableProperty<PointerPosition> ScreenPositionValue
+        {
+            get
+            {
+                EnsureSpatialValues();
+                return screenPositionValue ??= SpatialProperty(
+                    new PointerPosition(worldPositionValue.Value.x, worldPositionValue.Value.y),
+                    value =>
+                    {
+                        if (!float.IsFinite(value.x) || !float.IsFinite(value.y))
+                        {
+                            throw new System.ArgumentOutOfRangeException(nameof(value), "Screen position must be finite.");
+                        }
+                        SchedulePosition(new SpatialValue(value.x, value.y, 0), true);
+                    });
             }
         }
 
@@ -224,7 +262,7 @@ namespace FUI.Rendering.URUI
                     skipNextSpatialWrite = false;
                     return value;
                 }
-                if (spatialInitialized)
+                if (property != null && spatialInitialized)
                 {
                     // A two-way binding echoes an observed value synchronously. Keep that read silent,
                     // while different values and writes to other properties remain genuine input.
@@ -498,6 +536,14 @@ namespace FUI.Rendering.URUI
                     return;
                 }
                 PublishSpatial(LocalRotationValue, new RotationValue(localRotation.x, localRotation.y, localRotation.z, localRotation.w));
+                if (anchoredPositionValue != null && CanPublishSpatial(version))
+                {
+                    PublishSpatial(anchoredPositionValue, new ScrollPoint(localValue.x, localValue.y));
+                }
+                if (screenPositionValue != null && CanPublishSpatial(version))
+                {
+                    PublishSpatial(screenPositionValue, new PointerPosition(worldValue.x, worldValue.y));
+                }
             }
             finally
             {
@@ -558,6 +604,8 @@ namespace FUI.Rendering.URUI
             worldPositionValue?.Dispose();
             rotationValue?.Dispose();
             localRotationValue?.Dispose();
+            anchoredPositionValue?.Dispose();
+            screenPositionValue?.Dispose();
         }
     }
 }

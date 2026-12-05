@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Text;
 using FUI.Navigation;
 using FUI.RedDot;
-using FUI.RedDot.UGUI;
 
 namespace FUI.Samples.RedDot
 {

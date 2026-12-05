@@ -16,6 +16,7 @@ namespace FUI.Rendering.URUI
                 Controls.Toggle => typeof(ToggleElement),
                 Controls.Image => typeof(ImageElement),
                 Controls.TextField => typeof(InputFieldElement),
+                Controls.Dropdown => typeof(DropdownElement),
                 _ when IsTextTag(node.TagName) => typeof(TextElement),
                 _ => typeof(ElementAdapter)
             };
@@ -44,6 +45,10 @@ namespace FUI.Rendering.URUI
             if (adapterType == typeof(InputFieldElement))
             {
                 return new InputFieldElement(node, name);
+            }
+            if (adapterType == typeof(DropdownElement))
+            {
+                return new DropdownElement(node, name);
             }
             if (adapterType == typeof(TextElement))
             {
@@ -75,6 +80,7 @@ namespace FUI.Rendering.URUI
                 "button" => typeof(ButtonElement),
                 "img" => typeof(ImageElement),
                 "textarea" => typeof(InputFieldElement),
+                "select" => typeof(DropdownElement),
                 _ when IsTextTag(tag) => typeof(TextElement),
                 _ => typeof(ElementAdapter)
             };

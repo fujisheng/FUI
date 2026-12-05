@@ -86,6 +86,8 @@ namespace FUI.Tests
         public Action OpenAction { get; set; }
         public Action FocusAction { get; set; }
         public Action CoveredAction { get; set; }
+        public Action CloseAction { get; set; }
+        public Func<CancellationToken, ValueTask> CloseAsyncAction { get; set; }
         public int CreateCount { get; private set; }
         public int OpenCount { get; private set; }
         public int FocusCount { get; private set; }
@@ -114,7 +116,13 @@ namespace FUI.Tests
             CoveredAction?.Invoke();
         }
         protected override void OnRevealed() => RevealedCount++;
-        protected override void OnClose() => CloseCount++;
+        protected override void OnClose()
+        {
+            CloseCount++;
+            CloseAction?.Invoke();
+        }
+        protected override ValueTask OnCloseAsync(CancellationToken cancellationToken)
+            => CloseAsyncAction != null ? CloseAsyncAction(cancellationToken) : default;
         protected override void OnDestroy() => DestroyCount++;
     }
 
@@ -206,8 +214,10 @@ namespace FUI.Tests
     {
         public int CreateCount { get; private set; }
         public bool ControlPreloads { get; set; }
+        public bool ControlCreateAsync { get; set; }
         public bool RequirePrepared { get; set; }
         public List<PendingPreload> Pending { get; } = new List<PendingPreload>();
+        public List<PendingCreate> PendingCreates { get; } = new List<PendingCreate>();
         public int CreateAsyncCount { get; private set; }
         public int PreloadCount { get; private set; }
         public IPreloadLease LastCreatePreload { get; private set; }
@@ -231,11 +241,48 @@ namespace FUI.Tests
         public ValueTask<IViewLease> CreateAsync(RouteDescriptor route, IPreloadLease preload, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            if (RequirePrepared && (preload is not TestPreloadLease ready || ready.Disposed || !ready.Route.Equals(route)))
+            {
+                throw new InvalidOperationException("异步呈现必须消费已准备好的资源。");
+            }
             CreateAsyncCount++;
             LastCreatePreload = preload;
+            if (ControlCreateAsync)
+            {
+                var pending = new PendingCreate(route, this, preload as TestPreloadLease);
+                PendingCreates.Add(pending);
+                return new ValueTask<IViewLease>(pending.Completion.Task);
+            }
             var lease = CreateLease(route);
             (preload as TestPreloadLease)?.Transfer();
             return new ValueTask<IViewLease>(lease);
+        }
+
+        public sealed class PendingCreate
+        {
+            readonly RouteDescriptor route;
+            readonly TestViewProvider provider;
+            readonly TestPreloadLease preload;
+            public TaskCompletionSource<IViewLease> Completion { get; } = new TaskCompletionSource<IViewLease>();
+            public TestViewLease CreatedLease { get; private set; }
+
+            public PendingCreate(RouteDescriptor route, TestViewProvider provider, TestPreloadLease preload)
+            {
+                this.route = route;
+                this.provider = provider;
+                this.preload = preload;
+            }
+
+            public void Complete()
+            {
+                CreatedLease = provider.CreateLease(route);
+                preload?.Transfer();
+                Completion.TrySetResult(CreatedLease);
+            }
+
+            public void Cancel() => Completion.TrySetCanceled();
+            public void Fail(Exception exception = null)
+                => Completion.TrySetException(exception ?? new InvalidOperationException("测试 CreateAsync 失败"));
         }
 
         public ValueTask<IPreloadLease> PreloadAsync(RouteDescriptor route, CancellationToken token)

@@ -22,5 +22,7 @@
   "documentationUrl": "https://github.com/fujisheng/FUI/tree/main/Packages/com.fujisheng.fui/Documentation~",
   "changelogUrl": "https://github.com/fujisheng/FUI/blob/main/Packages/com.fujisheng.fui/CHANGELOG.md",
   "licensesUrl": "https://github.com/fujisheng/FUI/blob/main/Packages/com.fujisheng.fui/LICENSE.md",
-  "dependencies": {}
+  "dependencies": {
+    "com.unity.nuget.mono-cecil": "1.11.6"
+  }
 }

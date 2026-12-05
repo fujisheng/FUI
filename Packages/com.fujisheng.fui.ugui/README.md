@@ -16,11 +16,16 @@ Install `com.fujisheng.fui.ugui` through the Unity Package Manager. The package 
 
 Runtime types live in the `FUI.Rendering.UGUI` namespace; built-in Elements live in `FUI.Rendering.UGUI.Elements`.
 
-## Relationship to FUI Core
+## Relationship to FUI Core & Dual-Backend Parity
 
-`com.fujisheng.fui` contains the renderer-neutral core: MVVM primitives, source-generated bindings, typed navigation, and resource leases. This package adds the uGUI implementation of the rendering layer. The core package does not reference uGUI; install this package only when the project renders with uGUI.
+`com.fujisheng.fui` contains the renderer-neutral core: MVVM primitives, source-generated bindings, typed navigation, Transitions, and the 20 consolidated `FUI.Rendering` contracts. This package implements all 20 element contracts and all 8 `IView` capabilities (`IView`, `IViewPreparation`, `IViewUpdate`, `IViewInputFocus`, `IViewInputScope`, `IViewContentLifecycle`, `IExternalValueSynchronizationHost`, `IViewTransitionSource`), enabling shared ViewModels, Presenters, Routes, RedDot keys, and transitions to run side by side across UGUI and URUI.
 
-List bindings use `IListView.ItemsSource`. Assign `IScrollableListView.ScrollRequest` from the ViewModel to reveal an item by data index. A `ScrollListElement` with a fixed grid or a fixed-size row layout realizes a bounded window of entries.
+Out-of-the-box hosting lives directly in `FUI.Rendering.UGUI`:
+
+- `ViewProvider` (`IRoutedViewProvider`) and `ResourcesAssetScope` handle prefab loading, per-page asset lease ownership, preloading, and release without custom provider boilerplate.
+- `NavigatorBuilderExtensions` provides `.UseUgui(...)` and `.UseUguiResources(...)` to mount UGUI alongside URUI inside a single `Navigator`.
+
+List bindings use `IListView.ItemsSource`. Assign `IListView.ScrollRequest` from the ViewModel to reveal an item by data index. A `ScrollListElement` with a fixed grid or a fixed-size row layout realizes a bounded window of entries with pooled reuse.
 
 ## Documentation
 

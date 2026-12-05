@@ -21,7 +21,7 @@ namespace PortableList
         public RowVm() : this("") { }
         public RowVm(string value) { label = value; }
         public int ClickCount { get; private set; }
-        [Command("Button", nameof(IClickElement.Click))]
+        [Command("Button", nameof(IButtonElement.Click))]
         public void Pick() { ClickCount++; Label = "picked:" + Label; }
     }
     [ViewContract("List")]
@@ -35,6 +35,7 @@ namespace PortableList
     {
         public string Name => "Fault";
         public IElement Parent => null;
+        public BindableProperty<bool> Visible { get; } = new BindableProperty<bool>(true);
         public void Dispose() => throw new InvalidOperationException("row cleanup failure");
     }
     public sealed class ListProvider : IViewProvider

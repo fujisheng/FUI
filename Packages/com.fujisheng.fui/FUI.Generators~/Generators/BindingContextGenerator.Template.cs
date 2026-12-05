@@ -14,31 +14,36 @@ namespace FUI.Generators
             string elementFields,
             string cacheElements,
             string externalSources,
+            string clearExternalSources,
             string clearElements,
             string bindings,
             string synchronizations,
             string unbindings,
             string functions)
         {
-            var viewModelTypeName = contextInfo.viewModelType.GetTypeName(contextInfo.viewModelNamespace);
+            var viewModelShortName = !string.IsNullOrEmpty(contextInfo.viewModelShortName)
+                ? contextInfo.viewModelShortName
+                : contextInfo.viewModelType.GetTypeName(contextInfo.viewModelNamespace);
+            var contextClassName = Utility.GetContextClassName(viewModelShortName, contextInfo.viewName);
             var baseContextType = Utility.GetBindingContextBaseTypeName(contextInfo);
             var synchronizeBase = string.IsNullOrEmpty(contextInfo.baseViewModelType)
                 ? string.Empty
                 : "            base.OnSynchronize();";
 
             var classCode = $$"""
-public partial class {{viewModelTypeName}}
+partial class {{viewModelShortName}}
 {
+    [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
     [FUI.Infrastructure.Binding.ViewModelAttribute(typeof({{contextInfo.viewModelType}}))]
-    [FUI.Infrastructure.Binding.ViewAttribute("{{contextInfo.viewName}}")]
-    protected internal class {{viewModelTypeName}}_{{contextInfo.viewName}}_BindingContext : {{baseContextType}}
+    [FUI.Infrastructure.Binding.ViewAttribute("{{EscapeString(contextInfo.viewName)}}")]
+    public class {{contextClassName}} : {{baseContextType}}
     {
 {{converters}}
 {{elementFields}}
 
         {{contextInfo.viewModelType}} vm => this.ViewModel as {{contextInfo.viewModelType}};
 
-        protected internal {{viewModelTypeName}}_{{contextInfo.viewName}}_BindingContext(FUI.Rendering.IView view, {{contextInfo.viewModelType}} viewModel) : base(view, viewModel) { }
+        public {{contextClassName}}(FUI.Rendering.IView view, {{contextInfo.viewModelType}} viewModel) : base(view, viewModel) { }
 
         protected override void OnBinding()
         {
@@ -60,7 +65,7 @@ public partial class {{viewModelTypeName}}
             if (this.View is FUI.Rendering.IExternalValueSynchronizationHost externalHost)
             {
                 externalHost.ClearExternalValueSources();
-            }
+            }{{clearExternalSources}}
 {{clearElements}}
             base.OnUnbinding();
         }
@@ -69,6 +74,19 @@ public partial class {{viewModelTypeName}}
     }
 }
 """;
+            if (contextInfo.containingTypes != null && contextInfo.containingTypes.Count > 0)
+            {
+                for (var i = contextInfo.containingTypes.Count - 1; i >= 0; i--)
+                {
+                    classCode = $$"""
+{{contextInfo.containingTypes[i]}}
+{
+{{classCode}}
+}
+""";
+                }
+            }
+
             if (string.IsNullOrEmpty(contextInfo.viewModelNamespace))
             {
                 return $$"""
@@ -81,10 +99,12 @@ public partial class {{viewModelTypeName}}
 {{Utility.FileHeader}}
 namespace {{contextInfo.viewModelNamespace}}
 {
-    {{classCode}}
+{{classCode}}
 }
 """;
         }
+
+        static string EscapeString(string value) => value?.Replace("\\", "\\\\").Replace("\"", "\\\"") ?? string.Empty;
         #endregion
 
 
@@ -184,9 +204,9 @@ void {{functionName}}()
         /// <returns></returns>
         public static string BuildV2VMInitFunctionCode(BindingManifest contextInfo, PropertyBindingDescriptor info, string functionName, string converters)
         {
-            // 仅双向绑定保留非默认 VM 初值；只读视图源必须始终以实际元素为准。
+            // 仅双向绑定保留非默认 VM 初值；使用 EqualityComparer 兼容无 != 运算符的值类型。
             var preserveModel = info.bindingMode.HasFlag(BindingMode.OneWay) ? $$"""
-    if(this.vm.{{info.propertyInfo.name}} != default)
+    if (!System.Collections.Generic.EqualityComparer<{{info.propertyInfo.type}}>.Default.Equals(this.vm.{{info.propertyInfo.name}}, default))
     {
         return;
     }
@@ -226,20 +246,20 @@ void {{functionName}} ({{info.targetInfo.propertyValueType}} oldValue, {{info.ta
         /// <summary>
         /// 构建View到ViewModel绑定操作
         /// </summary>
-        public static string BuildV2VMBindingOperateCode(string invocationName, PropertyBindingDescriptor info)
+        public static string BuildV2VMBindingOperateCode(string invocationName, string cachedFieldName, PropertyBindingDescriptor info)
         {
             return $$"""
-element.{{info.targetInfo.propertyName}}.OnValueChanged += {{invocationName}};
+element.{{info.targetInfo.propertyName}}.OnValueChanged += (this.{{cachedFieldName}} ??= this.{{invocationName}});
 """;
         }
 
         /// <summary>
         /// 构建View到ViewModel解绑操作
         /// </summary>
-        public static string BuildV2VMUnbindingOperateCode(string invocationName, PropertyBindingDescriptor info)
+        public static string BuildV2VMUnbindingOperateCode(string cachedFieldName, PropertyBindingDescriptor info)
         {
             return $$"""
-element.{{info.targetInfo.propertyName}}.OnValueChanged -= {{invocationName}};
+if (this.{{cachedFieldName}} != null) element.{{info.targetInfo.propertyName}}.OnValueChanged -= this.{{cachedFieldName}};
 """;
         }
         #endregion
@@ -268,20 +288,32 @@ void {{functionName}}()
         /// <summary>
         /// 构建命令绑定操作
         /// </summary>
-        public static string BuildCommandBindingOperateCode(BindingManifest contextInfo, CommandBindingDescriptor info, string listener)
+        public static string BuildCommandBindingOperateCode(BindingManifest contextInfo, CommandBindingDescriptor info, string cachedFieldName, string listenerMethodName)
         {
             return $$"""
-element.{{info.targetInfo.propertyName}}?.AddListener({{listener}});
+element.{{info.targetInfo.propertyName}}?.AddListener(this.{{cachedFieldName}} ??= this.{{listenerMethodName}});
 """;
         }
 
         /// <summary>
         /// 构建命令解绑操作
         /// </summary>
-        public static string BuildCommandUnbindingOperateCode(BindingManifest contextInfo, CommandBindingDescriptor info, string listener)
+        public static string BuildCommandUnbindingOperateCode(BindingManifest contextInfo, CommandBindingDescriptor info, string cachedFieldName)
         {
             return $$"""
-element.{{info.targetInfo.propertyName}}?.RemoveListener({{listener}});
+if (this.{{cachedFieldName}} != null) element.{{info.targetInfo.propertyName}}?.RemoveListener(this.{{cachedFieldName}});
+""";
+        }
+
+        public static string BuildSyncCommandHandlerFunctionCode(CommandBindingDescriptor info, string functionName)
+        {
+            var parameters = string.Join(", ", info.commandInfo.parameters.Select((type, index) => $"{type} arg{index}"));
+            var arguments = string.Join(", ", info.commandInfo.parameters.Select((_, index) => $"arg{index}"));
+            return $$"""
+void {{functionName}}({{parameters}})
+{
+    this.vm.{{info.commandInfo.name}}({{arguments}});
+}
 """;
         }
 

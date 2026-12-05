@@ -37,7 +37,11 @@ namespace FUI.Infrastructure
         /// </summary>
         internal ObservableObject ViewModel
         {
-            get => SafeExecute(() => viewModel);
+            get
+            {
+                EnsureNotDestroyed();
+                return viewModel;
+            }
         }
 
         /// <summary>
@@ -45,7 +49,11 @@ namespace FUI.Infrastructure
         /// </summary>
         internal IView View
         {
-            get => SafeExecute(() => view);
+            get
+            {
+                EnsureNotDestroyed();
+                return view;
+            }
         }
 
         /// <summary>
@@ -53,10 +61,21 @@ namespace FUI.Infrastructure
         /// </summary>
         internal IBindingContext BindingContext
         {
-            get => SafeExecute(()=> bindingContext);
+            get
+            {
+                EnsureNotDestroyed();
+                return bindingContext;
+            }
         }
 
-        internal IPresenter Presenter => SafeExecute(() => presenter);
+        internal IPresenter Presenter
+        {
+            get
+            {
+                EnsureNotDestroyed();
+                return presenter;
+            }
+        }
 
         /// <summary>
         /// 展示器
@@ -75,8 +94,16 @@ namespace FUI.Infrastructure
         /// </summary>
         internal string Name
         {
-            get => SafeExecute(() => name);
-            private set => SafeExecute(() => name = value);
+            get
+            {
+                EnsureNotDestroyed();
+                return name;
+            }
+            private set
+            {
+                EnsureNotDestroyed();
+                name = value;
+            }
         }
 
         int layer;
@@ -85,8 +112,16 @@ namespace FUI.Infrastructure
         /// </summary>
         internal int Layer
         {
-            get => SafeExecute(() => layer);
-            set => SafeExecute(() => SetLayer(value));
+            get
+            {
+                EnsureNotDestroyed();
+                return layer;
+            }
+            set
+            {
+                EnsureNotDestroyed();
+                SetLayer(value);
+            }
         }
 
         int order;
@@ -95,8 +130,16 @@ namespace FUI.Infrastructure
         /// </summary>
         internal int Order
         {
-            get => SafeExecute(() => order);
-            set => SafeExecute(() => SetOrder(value));
+            get
+            {
+                EnsureNotDestroyed();
+                return order;
+            }
+            set
+            {
+                EnsureNotDestroyed();
+                SetOrder(value);
+            }
         }
 
         bool interactable = true;
@@ -105,8 +148,16 @@ namespace FUI.Infrastructure
         /// </summary>
         internal bool Interactable
         {
-            get => SafeExecute(() => interactable);
-            set => SafeExecute(() => SetInteractable(value));
+            get
+            {
+                EnsureNotDestroyed();
+                return interactable;
+            }
+            set
+            {
+                EnsureNotDestroyed();
+                SetInteractable(value);
+            }
         }
 
         /// <summary>
@@ -150,34 +201,10 @@ namespace FUI.Infrastructure
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         void EnsureNotDestroyed()
         {
-            if (!State.HasFlag(ViewInstanceState.Alive))
+            if ((State & ViewInstanceState.Alive) == 0)
             {
                 throw new Exception($"ViewInstance({name}) has been destroyed, but you're still trying to access it.");
             }
-        }
-
-        /// <summary>
-        /// 带校验的安全执行
-        /// </summary>
-        /// <typeparam name="T">返回值类型</typeparam>
-        /// <param name="func">委托</param>
-        /// <returns></returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        T SafeExecute<T>(Func<T> func)
-        {
-            EnsureNotDestroyed();
-            return func();
-        }
-
-        /// <summary>
-        /// 带校验的安全执行
-        /// </summary>
-        /// <param name="action">委托</param>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        void SafeExecute(Action action)
-        {
-            EnsureNotDestroyed();
-            action();
         }
         #endregion
 
@@ -187,44 +214,42 @@ namespace FUI.Infrastructure
         /// <param name="viewModel">视图模型</param>
         internal void UpdateViewModel(ObservableObject viewModel)
         {
-            SafeExecute(() =>
+            EnsureNotDestroyed();
+            if (this.viewModel == viewModel || viewModel == null)
             {
-                if (this.viewModel == viewModel || viewModel == null)
-                {
-                    return;
-                }
+                return;
+            }
 
-                var previous = this.viewModel;
-                if (!this.bindingContext.UpdateViewModel(viewModel))
-                {
-                    throw new Exception($"{this.GetType()}  UpdateViewModel Error {viewModel} not {this.viewModel.GetType()}");
-                }
+            var previous = this.viewModel;
+            if (!this.bindingContext.UpdateViewModel(viewModel))
+            {
+                throw new Exception($"{this.GetType()}  UpdateViewModel Error {viewModel} not {this.viewModel.GetType()}");
+            }
 
+            try
+            {
+                if (!this.presenter.UpdateViewModel(viewModel))
+                {
+                    throw new InvalidOperationException($"Presenter {presenter.GetType()} cannot bind ViewModel {viewModel.GetType()}.");
+                }
+            }
+            catch (Exception presenterException)
+            {
                 try
                 {
-                    if (!this.presenter.UpdateViewModel(viewModel))
-                    {
-                        throw new InvalidOperationException($"Presenter {presenter.GetType()} cannot bind ViewModel {viewModel.GetType()}.");
-                    }
+                    this.bindingContext.UpdateViewModel(previous);
+                    this.presenter.UpdateViewModel(previous);
                 }
-                catch (Exception presenterException)
+                catch (Exception rollbackException)
                 {
-                    try
-                    {
-                        this.bindingContext.UpdateViewModel(previous);
-                        this.presenter.UpdateViewModel(previous);
-                    }
-                    catch (Exception rollbackException)
-                    {
-                        throw new AggregateException("Failed to update the ViewModel and roll back the ViewInstance.", presenterException, rollbackException);
-                    }
-
-                    throw;
+                    throw new AggregateException("Failed to update the ViewModel and roll back the ViewInstance.", presenterException, rollbackException);
                 }
 
-                this.viewModel = viewModel;
-                SynchronizeProperties();
-            });
+                throw;
+            }
+
+            this.viewModel = viewModel;
+            SynchronizeProperties();
         }
 
         /// <summary>
@@ -233,42 +258,40 @@ namespace FUI.Infrastructure
         /// <param name="behavior"></param>
         internal void UpdatePresenter<TPresenter>() where TPresenter : class, new()
         {
-            SafeExecute(() =>
+            EnsureNotDestroyed();
+            if ((State & ViewInstanceState.Enabled) != 0)
             {
-                if (State.HasFlag(ViewInstanceState.Enabled))
-                {
-                    throw new InvalidOperationException("A Presenter cannot be replaced while the ViewInstance is enabled. Disable it first.");
-                }
+                throw new InvalidOperationException("A Presenter cannot be replaced while the ViewInstance is enabled. Disable it first.");
+            }
 
-                var nextPresenter = new TPresenter() as IPresenter;
-                if (nextPresenter == null)
-                {
-                    throw new Exception($"{this}  UpdateBehavior Error {typeof(TPresenter)} not IPresenter");
-                }
+            var nextPresenter = new TPresenter() as IPresenter;
+            if (nextPresenter == null)
+            {
+                throw new Exception($"{this}  UpdateBehavior Error {typeof(TPresenter)} not IPresenter");
+            }
 
-                // 新 Presenter 完整创建成功后再销毁旧实例，避免构造失败丢失原 Presenter。
-                nextPresenter.OnCreate(viewModel);
+            // 新 Presenter 完整创建成功后再销毁旧实例，避免构造失败丢失原 Presenter。
+            nextPresenter.OnCreate(viewModel);
+            try
+            {
+                this.presenter.OnDestroy();
+            }
+            catch (Exception exception)
+            {
+                // 旧 Presenter 销毁失败时，新实例还未接管 ViewInstance，必须同步回收。
                 try
                 {
-                    this.presenter.OnDestroy();
+                    nextPresenter.OnDestroy();
                 }
-                catch (Exception exception)
+                catch (Exception rollbackException)
                 {
-                    // 旧 Presenter 销毁失败时，新实例还未接管 ViewInstance，必须同步回收。
-                    try
-                    {
-                        nextPresenter.OnDestroy();
-                    }
-                    catch (Exception rollbackException)
-                    {
-                        throw new AggregateException("Failed to replace the Presenter and roll back the new Presenter.", exception, rollbackException);
-                    }
-
-                    throw;
+                    throw new AggregateException("Failed to replace the Presenter and roll back the new Presenter.", exception, rollbackException);
                 }
-                this.presenter = nextPresenter;
-                SynchronizeProperties();
-            });
+
+                throw;
+            }
+            this.presenter = nextPresenter;
+            SynchronizeProperties();
         }
 
         /// <summary>
@@ -276,11 +299,9 @@ namespace FUI.Infrastructure
         /// </summary>
         internal void SynchronizeProperties()
         {
-            SafeExecute(() =>
-            {
-                // 只初始化当前投影，避免共享 ViewModel 的其他 View 被重复全量刷新。
-                this.bindingContext.Synchronize();
-            });
+            EnsureNotDestroyed();
+            // 只初始化当前投影，避免共享 ViewModel 的其他 View 被重复全量刷新。
+            this.bindingContext.Synchronize();
         }
 
         /// <summary>
@@ -288,70 +309,68 @@ namespace FUI.Infrastructure
         /// </summary>
         internal void Enable(object param = null)
         {
-            SafeExecute(() =>
+            EnsureNotDestroyed();
+            if ((State & ViewInstanceState.Enabled) != 0)
             {
-                if (State.HasFlag(ViewInstanceState.Enabled))
-                {
-                    return;
-                }
+                return;
+            }
 
-                try
+            try
+            {
+                // Binding、属性同步和 OnOpen 共同构成一次启用事务，全部成功后才对外标记 Enabled。
+                using ((view as IViewUpdate)?.BeginUpdate())
                 {
-                    // Binding、属性同步和 OnOpen 共同构成一次启用事务，全部成功后才对外标记 Enabled。
-                    using ((view as IViewUpdate)?.BeginUpdate())
-                    {
-                        this.bindingContext.Binding();
-                        SynchronizeProperties();
-                        this.presenter.OnOpen(param);
-                        if (!State.HasFlag(ViewInstanceState.Alive))
-                        {
-                            throw new OperationCanceledException("The View was destroyed during OnOpen; activation was cancelled.");
-                        }
-                        pendingOpenClose = true;
-                        this.view.Visible = true;
-                    }
-                    if (!State.HasFlag(ViewInstanceState.Alive))
+                    this.bindingContext.Binding();
+                    SynchronizeProperties();
+                    this.presenter.OnOpen(param);
+                    if ((State & ViewInstanceState.Alive) == 0)
                     {
                         throw new OperationCanceledException("The View was destroyed during OnOpen; activation was cancelled.");
                     }
-                    SetExternalValueSynchronization(true);
-
-                    State |= ViewInstanceState.Enabled;
-                    pendingOpenClose = false;
-                    Enabled?.Invoke(this);
+                    pendingOpenClose = true;
+                    this.view.Visible = true;
                 }
-                catch (Exception openingFailure)
+                if ((State & ViewInstanceState.Alive) == 0)
                 {
-                    // 打开失败必须恢复不可见、未绑定状态，再把异常交给 Navigator 统一回滚。
-                    Exception cleanupFailure = null;
-                    if (State.HasFlag(ViewInstanceState.Alive))
-                    {
-                        var closeOpened = pendingOpenClose || State.HasFlag(ViewInstanceState.Enabled);
-                        pendingOpenClose = false;
-                        State &= ~ViewInstanceState.Enabled;
-                        try { SetExternalValueSynchronization(false); }
-                        catch (Exception exception) { cleanupFailure = exception; }
-                        // OnOpen 成功后，最终几何提交仍可能失败；必须归还本次打开取得的资源。
-                        if (closeOpened && State.HasFlag(ViewInstanceState.Alive))
-                        {
-                            try { presenter.OnClose(); }
-                            catch (Exception exception) { cleanupFailure ??= exception; }
-                        }
-                        if (State.HasFlag(ViewInstanceState.Alive))
-                        {
-                            try { view.Visible = false; }
-                            catch (Exception exception) { cleanupFailure ??= exception; }
-                        }
-                        if (State.HasFlag(ViewInstanceState.Alive))
-                        {
-                            try { bindingContext.Unbinding(); }
-                            catch (Exception exception) { cleanupFailure ??= exception; }
-                        }
-                    }
-                    if (cleanupFailure != null) throw new AggregateException(openingFailure, cleanupFailure);
-                    throw;
+                    throw new OperationCanceledException("The View was destroyed during OnOpen; activation was cancelled.");
                 }
-            });
+                SetExternalValueSynchronization(true);
+
+                State |= ViewInstanceState.Enabled;
+                pendingOpenClose = false;
+                Enabled?.Invoke(this);
+            }
+            catch (Exception openingFailure)
+            {
+                // 打开失败必须恢复不可见、未绑定状态，再把异常交给 Navigator 统一回滚。
+                Exception cleanupFailure = null;
+                if ((State & ViewInstanceState.Alive) != 0)
+                {
+                    var closeOpened = pendingOpenClose || (State & ViewInstanceState.Enabled) != 0;
+                    pendingOpenClose = false;
+                    State &= ~ViewInstanceState.Enabled;
+                    try { SetExternalValueSynchronization(false); }
+                    catch (Exception exception) { cleanupFailure = exception; }
+                    // OnOpen 成功后，最终几何提交仍可能失败；必须归还本次打开取得的资源。
+                    if (closeOpened && (State & ViewInstanceState.Alive) != 0)
+                    {
+                        try { presenter.OnClose(); }
+                        catch (Exception exception) { cleanupFailure ??= exception; }
+                    }
+                    if ((State & ViewInstanceState.Alive) != 0)
+                    {
+                        try { view.Visible = false; }
+                        catch (Exception exception) { cleanupFailure ??= exception; }
+                    }
+                    if ((State & ViewInstanceState.Alive) != 0)
+                    {
+                        try { bindingContext.Unbinding(); }
+                        catch (Exception exception) { cleanupFailure ??= exception; }
+                    }
+                }
+                if (cleanupFailure != null) throw new AggregateException(openingFailure, cleanupFailure);
+                throw;
+            }
         }
 
         /// <summary>
@@ -359,66 +378,37 @@ namespace FUI.Infrastructure
         /// </summary>
         internal void Disable()
         {
-            SafeExecute(() =>
+            EnsureNotDestroyed();
+            if ((State & ViewInstanceState.Enabled) == 0)
             {
-                if (!State.HasFlag(ViewInstanceState.Enabled))
-                {
-                    return;
-                }
+                return;
+            }
 
-                Exception failure = null;
-                try
-                {
-                    this.presenter.OnClose();
-                }
-                catch (Exception exception)
-                {
-                    failure = exception;
-                }
-                finally
-                {
-                    // 生命周期异常不能阻止解绑和隐藏，最终由调用方记录原始失败。
-                    SetExternalValueSynchronization(false);
-                    this.view.Visible = false;
-                    try
-                    {
-                        this.bindingContext.Unbinding();
-                    }
-                    catch (Exception exception)
-                    {
-                        failure ??= exception;
-                    }
-
-                    State &= ~ViewInstanceState.Enabled;
-                    Disabled?.Invoke(this);
-                }
-
-                if (failure != null)
-                {
-                    ExceptionDispatchInfo.Capture(failure).Throw();
-                }
-            });
-        }
-
-        internal async ValueTask DisableAsync(CancellationToken cancellationToken)
-        {
             Exception failure = null;
             try
             {
-                await presenter.OnCloseAsync(cancellationToken);
+                this.presenter.OnClose();
             }
             catch (Exception exception)
             {
                 failure = exception;
             }
+            finally
+            {
+                // 生命周期异常不能阻止解绑和隐藏，最终由调用方记录原始失败。
+                SetExternalValueSynchronization(false);
+                this.view.Visible = false;
+                try
+                {
+                    this.bindingContext.Unbinding();
+                }
+                catch (Exception exception)
+                {
+                    failure ??= exception;
+                }
 
-            try
-            {
-                Disable();
-            }
-            catch (Exception exception)
-            {
-                failure ??= exception;
+                State &= ~ViewInstanceState.Enabled;
+                Disabled?.Invoke(this);
             }
 
             if (failure != null)
@@ -427,36 +417,72 @@ namespace FUI.Infrastructure
             }
         }
 
+        internal async ValueTask DisableAsync(CancellationToken cancellationToken, Func<ValueTask> switchToMainThread = null)
+        {
+            EnsureNotDestroyed();
+            Exception closeAsyncFailure = null;
+            try
+            {
+                await presenter.OnCloseAsync(cancellationToken).ConfigureAwait(switchToMainThread == null);
+            }
+            catch (Exception exception)
+            {
+                closeAsyncFailure = exception;
+            }
+
+            if (switchToMainThread != null)
+            {
+                await switchToMainThread().ConfigureAwait(false);
+            }
+
+            Exception disableFailure = null;
+            try
+            {
+                if ((State & ViewInstanceState.Alive) != 0)
+                {
+                    Disable();
+                }
+            }
+            catch (Exception exception)
+            {
+                disableFailure = exception;
+            }
+
+            var failure = closeAsyncFailure is OperationCanceledException && disableFailure != null
+                ? disableFailure
+                : closeAsyncFailure ?? disableFailure;
+            if (failure != null)
+            {
+                ExceptionDispatchInfo.Capture(failure).Throw();
+            }
+        }
+
         internal void Covered(bool hide)
         {
-            SafeExecute(() =>
+            EnsureNotDestroyed();
+            // Covered 只暂停焦点与外部值同步，不关闭实例，也不解除业务事件。
+            presenter.OnUnfocus();
+            presenter.OnCovered();
+            SetExternalValueSynchronization(false);
+            if (hide)
             {
-                // Covered 只暂停焦点与外部值同步，不关闭实例，也不解除业务事件。
-                presenter.OnUnfocus();
-                presenter.OnCovered();
-                SetExternalValueSynchronization(false);
-                if (hide)
-                {
-                    view.Visible = false;
-                }
-            });
+                view.Visible = false;
+            }
         }
 
         internal void Revealed(bool wasHidden)
         {
-            SafeExecute(() =>
+            EnsureNotDestroyed();
+            // Revealed 恢复原实例，不重复执行 Binding 或 OnOpen。
+            if (wasHidden)
             {
-                // Revealed 恢复原实例，不重复执行 Binding 或 OnOpen。
-                if (wasHidden)
-                {
-                    view.Visible = true;
-                }
+                view.Visible = true;
+            }
 
-                presenter.OnRevealed();
-                (view as IViewInputFocus)?.FocusInput();
-                presenter.OnFocus();
-                SetExternalValueSynchronization(true);
-            });
+            presenter.OnRevealed();
+            (view as IViewInputFocus)?.FocusInput();
+            presenter.OnFocus();
+            SetExternalValueSynchronization(true);
         }
 
         /// <summary>
@@ -464,12 +490,10 @@ namespace FUI.Infrastructure
         /// </summary>
         internal void Focus()
         {
-            SafeExecute(() =>
-            {
-                (view as IViewInputFocus)?.FocusInput();
-                this.presenter.OnFocus();
-                Focused?.Invoke(this);
-            });
+            EnsureNotDestroyed();
+            (view as IViewInputFocus)?.FocusInput();
+            this.presenter.OnFocus();
+            Focused?.Invoke(this);
         }
 
         /// <summary>
@@ -477,11 +501,9 @@ namespace FUI.Infrastructure
         /// </summary>
         internal void Unfocus()
         {
-            SafeExecute(() =>
-            {
-                this.presenter.OnUnfocus();
-                Unfocused?.Invoke(this);
-            });
+            EnsureNotDestroyed();
+            this.presenter.OnUnfocus();
+            Unfocused?.Invoke(this);
         }
 
         /// <summary>
@@ -502,7 +524,7 @@ namespace FUI.Infrastructure
 
         void DestroyCore(bool destroyView)
         {
-            if (!State.HasFlag(ViewInstanceState.Alive))
+            if ((State & ViewInstanceState.Alive) == 0)
             {
                 return;
             }
@@ -510,7 +532,7 @@ namespace FUI.Infrastructure
             // 销毁是幂等终态；各阶段继续清理，同时保留第一个异常供上层诊断。
             Exception failure = null;
             SetExternalValueSynchronization(false);
-            if (State.HasFlag(ViewInstanceState.Enabled))
+            if ((State & ViewInstanceState.Enabled) != 0)
             {
                 try
                 {
@@ -585,7 +607,8 @@ namespace FUI.Infrastructure
         /// <returns></returns>
         internal bool OwnsView(IView view)
         {
-            return SafeExecute(() => this.view == view);
+            EnsureNotDestroyed();
+            return this.view == view;
         }
 
         /// <summary>
@@ -640,7 +663,7 @@ namespace FUI.Infrastructure
         #region override and overload
         public override string ToString()
         {
-            return !State.HasFlag(ViewInstanceState.Alive) ? "null"
+            return (State & ViewInstanceState.Alive) == 0 ? "null"
                 : $"ViewInstance Name:{Name} Layer:{Layer} Order:{Order} ViewModel:{viewModel} ViewBahavior:{presenter} View:{view} Context:{bindingContext.GetType().ToString()}";
         }
 
@@ -651,7 +674,7 @@ namespace FUI.Infrastructure
 
         static bool IsNull(ViewInstance instance)
         {
-            return ReferenceEquals(instance, null) || !instance.State.HasFlag(ViewInstanceState.Alive);
+            return ReferenceEquals(instance, null) || (instance.State & ViewInstanceState.Alive) == 0;
         }
 
         public bool Equals(ViewInstance other)
@@ -665,7 +688,7 @@ namespace FUI.Infrastructure
         public override int GetHashCode()
         {
             // 如果未存活，返回固定的哈希值 0
-            return !State.HasFlag(ViewInstanceState.Alive) ? 0 : HashCode.Combine(Name, viewModel, view, bindingContext);
+            return (State & ViewInstanceState.Alive) == 0 ? 0 : HashCode.Combine(Name, viewModel, view, bindingContext);
         }
 
         public static bool operator ==(ViewInstance left, ViewInstance right)

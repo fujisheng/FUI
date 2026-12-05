@@ -11,7 +11,7 @@ namespace FUI.Rendering.UGUI.Elements
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("FUI/Elements/View Prototype")]
-    public class ViewPrototypeElement : RectTransformElement, IContainerElement, IProjectionTemplateElement, IListView, IProjectionLayoutElement, IExternalValueSource
+    public class ViewPrototypeElement : RectTransformElement, IContainerElement, IProjectionTemplateElement, IListView, IExternalValueSource
     {
         ProjectionCollection collection;
         BindableProperty<ProjectionLayout> layoutValue;
@@ -29,6 +29,8 @@ namespace FUI.Rendering.UGUI.Elements
         ProjectionCollection Collection => collection ??= Track(new ProjectionCollection(CreateProjection, PlaceBefore));
 
         public BindableProperty<IReadOnlyObservableList<ObservableObject>> ItemsSource => Collection.ItemsSource;
+
+        public BindableProperty<ItemScrollRequest?> ScrollRequest => null;
 
         public BindableProperty<ProjectionLayout> LayoutValue => layoutValue ??= CreateProperty(ReadLayout());
 

@@ -9,7 +9,7 @@ namespace FUI.Rendering.UGUI
 	/// <summary>
 	/// 适用于UGUI的元素基类
 	/// </summary>
-	public partial class Element : MonoBehaviour, IElement, IVisibilityElement, IExternalValueSource, IWorldPositionElement, ILocalPositionElement, ILocalScaleElement, IQuaternionRotationElement, ILocalQuaternionRotationElement
+	public partial class Element : MonoBehaviour, IElement, ITransformElement, IExternalValueSource
 	{
 		[SerializeField]
 		string bindingName;
@@ -24,6 +24,10 @@ namespace FUI.Rendering.UGUI
 			Initialized,
 			Releasing,
 		}
+
+		internal string ResolvedEditModeName => string.IsNullOrWhiteSpace(bindingName)
+			? Utility.RemoveCloneSuffix(gameObject.name)
+			: bindingName;
 
 		/// <summary>
 		/// 根元素的名字
@@ -74,26 +78,31 @@ namespace FUI.Rendering.UGUI
 		/// <summary>
 		/// transform.position
 		/// </summary>
+		[ExternalValue]
 		public BindableProperty<Vector3> Position { get; private set; }
 
 		/// <summary>
 		/// transform.localPosition
 		/// </summary>
+		[ExternalValue]
 		public BindableProperty<Vector3> LocalPosition { get; private set; }
 
 		/// <summary>
 		/// transform.rotation
 		/// </summary>
+		[ExternalValue]
 		public BindableProperty<Quaternion> Rotation { get; private set; }
 
 		/// <summary>
 		/// transform.localRotation
 		/// </summary>
+		[ExternalValue]
 		public BindableProperty<Quaternion> LocalRotation { get; private set; }
 
 		/// <summary>
 		/// transform.localScale
 		/// </summary>
+		[ExternalValue]
 		public BindableProperty<Vector3> LocalScale { get; private set; }
 		#endregion
 
@@ -341,5 +350,10 @@ namespace FUI.Rendering.UGUI
 		/// 当释放时
 		/// </summary>
 		protected virtual void OnRelease() { }
+
+		protected virtual void OnTransformParentChanged()
+		{
+			RefreshScreenPositionCanvas();
+		}
 	}
 }

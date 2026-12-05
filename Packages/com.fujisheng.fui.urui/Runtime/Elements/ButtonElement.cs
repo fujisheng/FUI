@@ -7,7 +7,7 @@ namespace FUI.Rendering.URUI
     /// <summary>
     /// 明确的按钮能力，桥接原生指针及键盘激活，隔离嵌套按钮的事件冒泡。
     /// </summary>
-    public class ButtonElement : ElementAdapter, IButtonElement, IClickElement
+    public class ButtonElement : ElementAdapter, IButtonElement
     {
         readonly IDisposable subscription;
         public Command Click

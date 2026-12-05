@@ -147,7 +147,7 @@ namespace FUI.Portable.Tests
                 view.Bool.ValueChanged.Invoke(true);
                 var twice = vm.FloatCommands + ""/"" + vm.BoolCommands;
                 view.Float.Value.Value = 0.3F;
-                view.Bool.Value.Value = false;
+                view.Bool.IsOn.Value = false;
                 var afterWrite = vm.FloatCommands + ""/"" + vm.BoolCommands;
                 projection.Dispose();
                 view.Float.ValueChanged.Invoke(0.9F);

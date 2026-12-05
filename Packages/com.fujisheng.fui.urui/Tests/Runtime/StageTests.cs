@@ -100,7 +100,7 @@ namespace FUI.Rendering.URUI.Tests
             var view = new View("hidden-drag", scope, new ElementBinding[] { ElementBinding.For("parent", ".fixture-1", (e, k) => new ElementAdapter(e, k)), ElementBinding.For("drag", ".fixture-2", (e, k) => new DragTextElement(e, k)) });
             view.Initialize();
             var drag = view.GetElement<IPointerDragElement>("drag");
-            var cancel = view.GetElement<IPointerDragCancellationElement>("drag");
+            var cancel = view.GetElement<IPointerDragElement>("drag");
             var cancelled = 0;
             var ended = 0;
             var moves = 0;
@@ -112,14 +112,14 @@ namespace FUI.Rendering.URUI.Tests
             var input = stage.Surface.Input;
             input.SendPointer(global::URUI.Events.PointerPhase.Down, new Vector2(40, 50), pressedButtons: 1);
             input.SendPointer(global::URUI.Events.PointerPhase.Move, new Vector2(80, 60), pressedButtons: 1);
-            view.GetElement<IVisibilityElement>("drag").Visible.Value = false;
+            view.GetElement<IElement>("drag").Visible.Value = false;
             Assert.AreEqual(1, cancelled);
             input.SendPointer(global::URUI.Events.PointerPhase.Up, new Vector2(80, 60));
             Assert.AreEqual(0, ended);
-            view.GetElement<IVisibilityElement>("drag").Visible.Value = true;
+            view.GetElement<IElement>("drag").Visible.Value = true;
             yield return null;
             yield return null;
-            drag.DragStarted.AddListener(value => view.GetElement<IVisibilityElement>("parent").Visible.Value = false);
+            drag.DragStarted.AddListener(value => view.GetElement<IElement>("parent").Visible.Value = false);
             input.SendPointer(global::URUI.Events.PointerPhase.Down, new Vector2(40, 50), pressedButtons: 1);
             input.SendPointer(global::URUI.Events.PointerPhase.Move, new Vector2(80, 60), pressedButtons: 1);
             input.SendPointer(global::URUI.Events.PointerPhase.Up, new Vector2(80, 60));
@@ -183,7 +183,7 @@ namespace FUI.Rendering.URUI.Tests
             view.Initialize();
             var drag = view.GetElement<IPointerDragElement>("drag");
             Assert.IsNotNull(drag);
-            var cancel = view.GetElement<IPointerDragCancellationElement>("drag");
+            var cancel = view.GetElement<IPointerDragElement>("drag");
             Assert.IsNotNull(cancel);
             var cancelled = 0;
             var ended = 0;
@@ -226,7 +226,7 @@ namespace FUI.Rendering.URUI.Tests
             view.Initialize();
             var parentRotation = Quaternion.Euler(0, 0, 30);
             var requested = Quaternion.Euler(0, 0, 90);
-            view.GetElement<IQuaternionRotationElement>("item").RotationValue.Value = new RotationValue(requested.x, requested.y, requested.z, requested.w);
+            view.GetElement<ITransformElement>("item").RotationValue.Value = new RotationValue(requested.x, requested.y, requested.z, requested.w);
             for (var i = 0; i < 5; i++)
             {
                 yield return null;
@@ -248,7 +248,7 @@ namespace FUI.Rendering.URUI.Tests
             var view = new View("three-axis-rotation", scope, new ElementBinding[] { ElementBinding.For("item", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
             var requested = Quaternion.Euler(50, -20, 70);
-            view.GetElement<IQuaternionRotationElement>("item").RotationValue.Value = new RotationValue(requested.x, requested.y, requested.z, requested.w);
+            view.GetElement<ITransformElement>("item").RotationValue.Value = new RotationValue(requested.x, requested.y, requested.z, requested.w);
             for (var i = 0; i < 5; i++)
             {
                 yield return null;
@@ -276,8 +276,8 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;left:100px;top:100px;width:300px;height:200px;' id='parent' class='fixture-1'><div style='position:absolute;left:40px;top:40px;width:80px;height:20px;' id='item' class='fixture-2'></div></div>", Layer.Panel);
             var view = new View("pending-rotation", scope, new ElementBinding[] { ElementBinding.For("parent", ".fixture-1", (e, k) => new ElementAdapter(e, k)), ElementBinding.For("item", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            var child = view.GetElement<IQuaternionRotationElement>("item");
-            var parent = view.GetElement<IQuaternionRotationElement>("parent");
+            var child = view.GetElement<ITransformElement>("item");
+            var parent = view.GetElement<ITransformElement>("parent");
             child.RotationValue.Value = new RotationValue(0, 0, .70710678f, .70710678f);
             var parentQ = Quaternion.Euler(0, 0, 30);
             parent.RotationValue.Value = new RotationValue(parentQ.x, parentQ.y, parentQ.z, parentQ.w);
@@ -311,7 +311,7 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;left:100px;top:100px;width:80px;height:20px;transform:translate(12px,23px) rotate(-30deg) scale(2,1);' id='item' class='fixture-1'></div><div style='width:20px;height:20px;transform:matrix(1,0,0,1,12,23);' id='matrix' class='fixture-2'></div>", Layer.Panel);
             var view = new View("authored-transform", scope, new ElementBinding[] { ElementBinding.For("item", ".fixture-1", (e, k) => new TextElement(e, k)), ElementBinding.For("matrix", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            view.GetElement<ILocalScaleElement>("item").LocalScaleValue.Value = new SpatialValue(3, 2, 1);
+            view.GetElement<ITransformElement>("item").LocalScaleValue.Value = new SpatialValue(3, 2, 1);
             for (var i = 0; i < 4; i++)
             {
                 yield return null;
@@ -338,15 +338,15 @@ namespace FUI.Rendering.URUI.Tests
             var view = new View("rejected-transform", scope, new ElementBinding[] { ElementBinding.For("parent", ".fixture-1", (e, k) => new ElementAdapter(e, k)), ElementBinding.For("item", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
             LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("NotSupportedException: FUI transform writes require explicit"));
-            view.GetElement<ILocalScaleElement>("parent").LocalScaleValue.Value = new SpatialValue(2, 2, 1);
+            view.GetElement<ITransformElement>("parent").LocalScaleValue.Value = new SpatialValue(2, 2, 1);
             for (var i = 0; i < 3; i++)
             {
                 yield return null;
             }
             scope.Find("parent").Style.Set("transform", "none");
             var requested = Quaternion.Euler(0, 0, 90);
-            view.GetElement<IQuaternionRotationElement>("parent").RotationValue.Value = new RotationValue(requested.x, requested.y, requested.z, requested.w);
-            view.GetElement<IWorldPositionElement>("item").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 180, 0);
+            view.GetElement<ITransformElement>("parent").RotationValue.Value = new RotationValue(requested.x, requested.y, requested.z, requested.w);
+            view.GetElement<ITransformElement>("item").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 180, 0);
             for (var i = 0; i < 8; i++)
             {
                 yield return null;
@@ -366,7 +366,7 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;width:300px;height:200px;transform:scale(0,1);' id='parent' class='fixture-1'><div style='position:absolute;width:80px;height:20px;' id='item' class='fixture-2'></div></div>", Layer.Panel);
             var view = new View("singular-transform", scope, new ElementBinding[] { ElementBinding.For("parent", ".fixture-1", (e, k) => new ElementAdapter(e, k)), ElementBinding.For("item", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            view.GetElement<IWorldPositionElement>("item").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 180, 0);
+            view.GetElement<ITransformElement>("item").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 180, 0);
             for (var i = 0; i < 3; i++)
             {
                 yield return null;
@@ -392,11 +392,11 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;left:100px;top:100px;width:80px;height:20px;' id='item' class='fixture-1'></div>", Layer.Panel);
             var view = new View("rotation", scope, new ElementBinding[] { ElementBinding.For("item", ".fixture-1", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            var rotation = view.GetElement<IQuaternionRotationElement>("item");
+            var rotation = view.GetElement<ITransformElement>("item");
             Assert.IsNotNull(rotation);
             var q = Quaternion.Euler(0, 0, 90);
             rotation.RotationValue.Value = new RotationValue(q.x, q.y, q.z, q.w);
-            view.GetElement<ILocalScaleElement>("item").LocalScaleValue.Value = new SpatialValue(2, 3, 1);
+            view.GetElement<ITransformElement>("item").LocalScaleValue.Value = new SpatialValue(2, 3, 1);
             yield return null;
             yield return null;
             var item = scope.Find("item");
@@ -420,8 +420,8 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;left:40px;top:60px;width:40px;height:20px;' id='child' class='fixture-1'></div>", Layer.Panel);
             var view = new View("spatial-listener-write", scope, new ElementBinding[] { ElementBinding.For("child", ".fixture-1", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            var source = view.GetElement<IWorldPositionElement>("child");
-            var size = view.GetElement<ISizeElement>("child");
+            var source = view.GetElement<ITransformElement>("child");
+            var size = view.GetElement<ITransformElement>("child");
             source.WorldPositionValue.OnValueChanged += (oldValue, newValue) => size.SizeValue.Value = new ScrollPoint(90, 40);
             var host = (IExternalValueSynchronizationHost)view;
             host.SetExternalValueSources(new[] { (IExternalValueSource)source });
@@ -448,7 +448,7 @@ namespace FUI.Rendering.URUI.Tests
             view.Initialize();
             yield return null;
             yield return null;
-            var grand = view.GetElement<ILocalPositionElement>("grand");
+            var grand = view.GetElement<ITransformElement>("grand");
             ((IExternalValueSource)grand).SynchronizeExternalValues();
             var grandBefore = grand.LocalPositionValue.Value;
             var parentNode = scope.Find("parent");
@@ -456,8 +456,8 @@ namespace FUI.Rendering.URUI.Tests
             var childNode = scope.Find("child");
             var childBefore = childNode.LocalToWorld(childNode.Layout.size * .5f);
             grand.LocalPositionValue.Value = new SpatialValue(grandBefore.x + 100, grandBefore.y, 0);
-            view.GetElement<IWorldPositionElement>("parent").WorldPositionValue.Value = new SpatialValue(parentBefore.x - 100, Screen.height - parentBefore.y, 0);
-            view.GetElement<IWorldPositionElement>("child").WorldPositionValue.Value = new SpatialValue(childBefore.x + 50, Screen.height - childBefore.y, 0);
+            view.GetElement<ITransformElement>("parent").WorldPositionValue.Value = new SpatialValue(parentBefore.x - 100, Screen.height - parentBefore.y, 0);
+            view.GetElement<ITransformElement>("child").WorldPositionValue.Value = new SpatialValue(childBefore.x + 50, Screen.height - childBefore.y, 0);
             for (var i = 0; i < 7; i++)
             {
                 yield return null;
@@ -476,7 +476,7 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;left:40px;top:60px;width:40px;height:20px;' id='child' class='fixture-1'></div>", Layer.Panel);
             var view = new View("spatial-reentry", scope, new ElementBinding[] { ElementBinding.For("child", ".fixture-1", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            var source = view.GetElement<IWorldPositionElement>("child");
+            var source = view.GetElement<ITransformElement>("child");
             var destroyed = false;
             source.WorldPositionValue.OnValueChanged += (oldValue, newValue) =>
             {
@@ -503,8 +503,8 @@ namespace FUI.Rendering.URUI.Tests
             view.Initialize();
             yield return null;
             yield return null;
-            view.GetElement<ILocalPositionElement>("parent").LocalPositionValue.Value = new SpatialValue(100, 0, 0);
-            view.GetElement<IWorldPositionElement>("child").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 220, 0);
+            view.GetElement<ITransformElement>("parent").LocalPositionValue.Value = new SpatialValue(100, 0, 0);
+            view.GetElement<ITransformElement>("child").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 220, 0);
             for (var i = 0; i < 5; i++)
             {
                 yield return null;
@@ -525,7 +525,7 @@ namespace FUI.Rendering.URUI.Tests
             var view = new View("world-spatial", scope, new ElementBinding[] { ElementBinding.For("parent", ".fixture-1", (e, k) => new ElementAdapter(e, k)), ElementBinding.For("child", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
             scope.Find("parent").SetTransform(Vector2.zero, new Vector2(1.5f, 1.5f));
-            view.GetElement<IWorldPositionElement>("child").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 220, 0);
+            view.GetElement<ITransformElement>("child").WorldPositionValue.Value = new SpatialValue(240, Screen.height - 220, 0);
             yield return null;
             yield return null;
             yield return null;
@@ -545,8 +545,8 @@ namespace FUI.Rendering.URUI.Tests
             var view = View.CreateForBinding("hidden-spatial", scope);
             view.Initialize();
             var child = scope.Find("child");
-            var position = view.GetElement<IWorldPositionElement>("child");
-            var visibility = view.GetElement<IVisibilityElement>("child");
+            var position = view.GetElement<ITransformElement>("child");
+            var visibility = view.GetElement<IElement>("child");
             scope.Find("parent").SetTransform(Vector2.zero, new Vector2(.5f, .5f));
             position.WorldPositionValue.Value = new SpatialValue(240, Screen.height - 220, 0);
 
@@ -592,7 +592,7 @@ namespace FUI.Rendering.URUI.Tests
             view.Initialize();
             var host = (object)view as IExternalValueSynchronizationHost;
             Assert.IsNotNull(host);
-            var child = view.GetElement<IWorldPositionElement>("child");
+            var child = view.GetElement<ITransformElement>("child");
             Assert.IsNotNull(child);
             host.SetExternalValueSources(new[] { (IExternalValueSource)child });
             host.ExternalValueSynchronizationEnabled = true;
@@ -624,7 +624,7 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;left:40px;top:60px;width:300px;height:200px;'><div style='position:absolute;left:10px;top:20px;width:40px;height:20px;' id='child' class='fixture-2'></div></div>", Layer.Panel);
             var view = new View("local-spatial", scope, new ElementBinding[] { ElementBinding.For("child", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            view.GetElement<ILocalPositionElement>("child").LocalPositionValue.Value = SpatialValue.zero;
+            view.GetElement<ITransformElement>("child").LocalPositionValue.Value = SpatialValue.zero;
             yield return null;
             yield return null;
             yield return null;
@@ -913,7 +913,7 @@ namespace FUI.Rendering.URUI.Tests
             var clicks = 0;
             button.Click.AddListener(() => clicks++);
             image.SpriteSource.Value = "group.png";
-            view.GetElement<IColorElement>("group").Tint.Value = new Rgba(1, .3f, .2f, 1);
+            view.GetElement<IGraphicElement>("group").Tint.Value = new Rgba(1, .3f, .2f, 1);
             yield return null;
             yield return null;
             var native = scope.Find("group");
@@ -926,7 +926,7 @@ namespace FUI.Rendering.URUI.Tests
             Assert.AreEqual(1, clicks);
             image.SpriteSource.Value = null;
             Assert.IsNull(surface.GetAttribute("src"));
-            view.GetElement<IVisibilityElement>("group").Visible.Value = false;
+            view.GetElement<IElement>("group").Visible.Value = false;
             Assert.AreEqual(global::URUI.Elements.DisplayStyle.None, native.Style.Display);
             Assert.AreEqual("child", scope.Find("label").Text);
             view.Destroy();
@@ -948,7 +948,7 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<div style='position:absolute;left:40px;top:50px;width:200px;height:20px;' id='progress' class='fixture-1'><img class='declared-progress-image' src='fill.png' style='position:absolute;left:0;top:0;width:0;height:100%;pointer-events:none;'/></div>", Layer.Panel);
             var view = new View("progress-image", scope, new ElementBinding[] { ElementBinding.For("progress", ".fixture-1", (e, k) => new ProgressElement(e, k, new global::URUI.Controls.ProgressIndicator(e, e.Q(className: "declared-progress-image")))) });
             view.Initialize();
-            var progress = view.GetElement<IFloatValueElement>("progress");
+            var progress = view.GetElement<IProgressElement>("progress");
             progress.Value.Value = .25f;
             yield return null;
             yield return null;
@@ -1235,7 +1235,7 @@ namespace FUI.Rendering.URUI.Tests
             var view = new View("content-text", scope, new ElementBinding[] { ElementBinding.For("label", ".fixture-1", (e, k) => new TextElement(e, k)) });
             view.Initialize();
             var text = view.GetElement<ITextElement>("label");
-            var content = view.GetElement<ITextContentElement>("label");
+            var content = view.GetElement<ITextElement>("label");
             text.RichText.Value = true;
             content.Content.Value = "<color=#FF0000>cost</color>";
             Assert.AreEqual("span", scope.Find("label")[0].TagName);
@@ -1253,7 +1253,7 @@ namespace FUI.Rendering.URUI.Tests
             var scope = OpenPage(stage, "<img style='width:20px;height:20px;' id='image' class='fixture-1'/>", Layer.Panel);
             var view = new View("image-tint", scope, new ElementBinding[] { ElementBinding.For("image", ".fixture-1", (e, k) => new ImageElement(e, k)) });
             view.Initialize();
-            view.GetElement<IColorElement>("image").Tint.Value = new Rgba(1, 0, 0, 1);
+            view.GetElement<IGraphicElement>("image").Tint.Value = new Rgba(1, 0, 0, 1);
             Assert.IsNotNull(scope.Find("image").Style.Get("--urui-image-color"));
             view.Destroy();
             yield return null;
@@ -1268,7 +1268,7 @@ namespace FUI.Rendering.URUI.Tests
             var view = new View("formatted-text", scope, new ElementBinding[] { ElementBinding.For("label", ".fixture-1", (e, k) => new TextElement(e, k)) });
             view.Initialize();
             var text = view.GetElement<ITextElement>("label");
-            var formatted = view.GetElement<IFormattedTextElement>("label");
+            var formatted = view.GetElement<ITextElement>("label");
             formatted.FormattedTextValue.Value = new FormattedTextRequest("<color=red>{0}</color>", "50");
             Assert.AreEqual("span", scope.Find("label")[0].TagName);
             Assert.AreEqual("50", scope.Find("label")[0].Text);
@@ -1432,7 +1432,7 @@ return text;
             var scope = OpenPage(stage, "<div style='display:block;' id='host' class='fixture-1'>label</div><div style='display:none;' id='initially-hidden' class='fixture-2'>hidden</div>", Layer.Panel);
             var view = new View("display-state", scope, new ElementBinding[] { ElementBinding.For("host", ".fixture-1", (e, k) => new TextElement(e, k)), ElementBinding.For("initially-hidden", ".fixture-2", (e, k) => new TextElement(e, k)) });
             view.Initialize();
-            var visible = view.GetElement<IVisibilityElement>("host");
+            var visible = view.GetElement<IElement>("host");
             var native = scope.Find("host");
             foreach (var display in new[] { "block", "inline-block", "flex", "inline-flex" })
             {
@@ -1446,7 +1446,7 @@ return text;
             visible.Visible.Value = false;
             visible.Visible.Value = true;
             Assert.IsNull(native.Style.Get("display"), "no author inline display means restore stylesheet/default cascade");
-            view.GetElement<IVisibilityElement>("initially-hidden").Visible.Value = true;
+            view.GetElement<IElement>("initially-hidden").Visible.Value = true;
             Assert.AreNotEqual("none", scope.Find("initially-hidden").Style.Get("display"));
             view.Destroy();
             yield return null;
@@ -1499,7 +1499,7 @@ return text;
             var scope = OpenPage(stage, "<input type='range' min='0' max='1' step='0.01' value='0.37' id='slider' class='fixture-1'/>", Layer.Panel);
             var view = new View("authored-slider", scope, new ElementBinding[] { ElementBinding.For("slider", ".fixture-1", (e, k) => new SliderElement(e, k)) });
             view.Initialize();
-            Assert.That(view.GetElement<IFloatValueElement>("slider").Value.Value, Is.EqualTo(.37f).Within(.00001f));
+            Assert.That(view.GetElement<ISliderElement>("slider").Value.Value, Is.EqualTo(.37f).Within(.00001f));
             view.Destroy();
             yield return null;
         }
@@ -1512,10 +1512,10 @@ return text;
             var scope = OpenPage(stage, "<urui-progress-bar min='0' max='1' style='position:absolute;left:40px;top:50px;width:200px;height:20px;' id='progress' class='fixture-1'></urui-progress-bar>", Layer.Panel);
             var view = new View("semantic-progress", scope, new ElementBinding[] { ElementBinding.For("progress", ".fixture-1", (e, k) => new ProgressElement(e, k)) });
             view.Initialize();
-            var progress = view.GetElement<IFloatValueElement>("progress");
+            var progress = view.GetElement<IProgressElement>("progress");
             Assert.IsNotNull(progress);
             var commands = 0;
-            progress.ValueChanged.AddListener(_ => commands++);
+            ((ProgressElement)progress).ValueChanged.AddListener(_ => commands++);
             progress.Value.Value = .25f;
             yield return null;
             yield return null;

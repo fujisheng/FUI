@@ -55,7 +55,7 @@ namespace FUI.Rendering.URUI
                     reusable.Push(writers);
                 }
             }
-            if (removed || active.Count > 0)
+            if (removed)
             {
                 active.Remove(owner);
             }

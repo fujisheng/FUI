@@ -18,7 +18,7 @@ namespace FUI.Rendering.UGUI.Elements
         /// </summary>
         public Command OnClick { get; private set; }
 
-        Command IClickElement.Click => OnClick;
+        Command IButtonElement.Click => OnClick;
 
         protected override void OnInitialize()
         {

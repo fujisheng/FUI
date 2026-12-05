@@ -46,7 +46,7 @@ Declare the generator module once in the assembly that owns the ViewModels:
     PropertyMode = FUI.Binding.PropertyGenerationMode.Pure)]
 ```
 
-The page example below uses the uGUI backend package (`com.fujisheng.fui.ugui`):
+The page example below uses renderer-neutral shorthand bindings (or explicit `FUI.Rendering` contracts) and runs identically on UGUI and URUI backends:
 
 Declare a page:
 
@@ -54,29 +54,29 @@ Declare a page:
 using FUI.Binding;
 using FUI.Navigation;
 using FUI.Presentation;
-using FUI.Rendering.UGUI.Elements;
 
 [ViewContract("SettingsView")]
 [RoutePolicy(Layer.Popup)]
 public partial class SettingsViewModel : ViewModel
 {
     [ObservableProperty]
-    [Bind("Title", nameof(TextElement.Content))]
+    [Bind("Title")]
     string title = "Settings";
 
-    [Command("Close", nameof(ButtonElement.OnClick))]
+    [Command("Close")]
     public void Close() { }
 }
 
 public sealed class SettingsPresenter : Presenter<SettingsViewModel> { }
 ```
 
-Initialize generated routes and navigate:
+Initialize generated routes and navigate using `NavigatorBuilder` (or compose UGUI + URUI providers simultaneously):
 
 ```csharp
 Sample.UI.Routes.Initialize();
-var navigator = new Navigator(viewProvider);
-navigator.Initialize();
+var navigator = new NavigatorBuilder()
+    .UseFallbackProvider(viewProvider)
+    .Build();
 
 var handle = navigator.Open(Sample.UI.Routes.SettingsView);
 navigator.Close(handle);
@@ -86,7 +86,7 @@ Start with the [five-minute guide](Documentation~/quick-start.md) and import the
 
 ## Binding independently positioned items
 
-Bind an `ObservableList<T>` through `IListView.ItemsSource`. URUI's `ProjectionTemplateElement` and UGUI's `ViewPrototypeElement` create template instances as items enter the collection, retain unchanged instances, and reuse idle instances within the owning view's lifetime. Item models can bind local or screen coordinates. Read template and container geometry through the `IProjectionLayoutElement.LayoutValue` snapshot.
+Bind an `ObservableList<T>` through `IListView.ItemsSource` (or shorthand `[Bind("List")]`). Use `ObservableList<T>.DeferNotifications()`, `ReplaceAll(...)`, and `SyncFrom(...)` to batch updates and reuse item ViewModels in place. URUI's `ProjectionTemplateElement` and UGUI's `ViewPrototypeElement` create template instances as items enter the collection, retain unchanged instances, and reuse idle instances within the owning view's lifetime. Item models can bind local or screen coordinates. Read template and container geometry through the `IProjectionLayoutElement.LayoutValue` snapshot.
 
 Use data properties, collections, and commands in business ViewModels and Presenters. FUI0301 reports access to projection templates and handles in that code.
 
@@ -94,10 +94,10 @@ Use data properties, collections, and commands in business ViewModels and Presen
 
 | Assembly | Responsibility |
 |---|---|
-| `FUI.Core` | Binding primitives, ViewModels, Presenters, and rendering contracts |
-| `FUI.Navigation` | Routes, Navigator, resource ownership, and transitions |
+| `FUI.Core` | Binding primitives, ViewModels, Presenters, Transitions, and the 20 rendering contracts (`noEngineReferences: true`) |
+| `FUI.Navigation` | Routes, Navigator, `NavigatorBuilder`, `CompositeViewProvider`, and resource ownership (`noEngineReferences: true`) |
 | `FUI.Editor` | Setup, validation contracts, and build gates |
-| `FUI.Editor.ILPostProcessing` | Optional Mixed-mode property injection |
+| `Unity.FUI.CodeGen` | Official Unity `ILPostProcessor` for Mixed-mode observable properties |
 | `FUI.Generators` | Source Generator and analyzers |
 
 The `FUI.Rendering.UGUI` and `FUI.Rendering.UGUI.Editor` assemblies ship in the independently versioned [`com.fujisheng.fui.ugui`](../com.fujisheng.fui.ugui/README.md) package.

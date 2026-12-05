@@ -131,11 +131,10 @@ namespace FUI.Rendering.UGUI.Tests
             child.transform.SetParent(root.transform, false);
             var view = (IView)root.GetComponent<View>();
             view.Initialize();
-            var cancel = view.GetElement<IPointerDragCancellationElement>("drag");
-            Assert.IsNotNull(cancel);
             var drag = view.GetElement<IPointerDragElement>("drag");
+            Assert.IsNotNull(drag);
             var cancelled = 0; var ended = 0;
-            cancel.DragCancelled.AddListener(value => cancelled++);
+            drag.DragCancelled.AddListener(value => cancelled++);
             drag.DragEnded.AddListener(value => ended++);
             var component = child.GetComponent<InteractionElement>();
             var data = new PointerEventData(null) { position = new Vector2(40, 50) };

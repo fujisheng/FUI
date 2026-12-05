@@ -6,6 +6,7 @@
     "FUI.Navigation",
     "FUI.Rendering.UGUI",
     "FUI.RedDot",
+    "FUI.RedDot.Unity",
     "FUI.RedDot.UGUI",
     "Unity.ugui",
     "Unity.TextMeshPro"

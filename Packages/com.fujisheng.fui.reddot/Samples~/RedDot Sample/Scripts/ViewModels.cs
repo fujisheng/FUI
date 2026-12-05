@@ -3,7 +3,6 @@ using FUI.Binding;
 using FUI.Navigation;
 using FUI.Presentation;
 using FUI.RedDot;
-using FUI.RedDot.UGUI;
 using FUI.Rendering.UGUI;
 using FUI.Rendering.UGUI.Elements;
 
@@ -16,7 +15,7 @@ namespace FUI.Samples.RedDot
     {
         SampleContext context;
         [ObservableProperty]
-        [Bind("HomeBadge", nameof(RedDotElement.Key))]
+        [Bind("HomeBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]
@@ -27,15 +26,15 @@ namespace FUI.Samples.RedDot
         [ObservableProperty]
         [Bind("DetailsPanel", nameof(RectTransformElement.Visible))]
         bool detailsVisible;
-        [Bind("HeroNavBadge", nameof(RedDotElement.Key))]
+        [Bind("HeroNavBadge", nameof(IRedDotElement.Key))]
         public RedDotKey HeroNavBadge => Nodes.Units;
-        [Bind("BagNavBadge", nameof(RedDotElement.Key))]
+        [Bind("BagNavBadge", nameof(IRedDotElement.Key))]
         public RedDotKey BagNavBadge => Nodes.Bag;
-        [Bind("QuestNavBadge", nameof(RedDotElement.Key))]
+        [Bind("QuestNavBadge", nameof(IRedDotElement.Key))]
         public RedDotKey QuestNavBadge => Nodes.Operations;
-        [Bind("MailNavBadge", nameof(RedDotElement.Key))]
+        [Bind("MailNavBadge", nameof(IRedDotElement.Key))]
         public RedDotKey MailNavBadge => Nodes.Mail;
-        [Bind("SeasonNavBadge", nameof(RedDotElement.Key))]
+        [Bind("SeasonNavBadge", nameof(IRedDotElement.Key))]
         public RedDotKey SeasonNavBadge => Nodes.Season;
         internal void Configure(SampleContext value)
         {
@@ -95,7 +94,7 @@ namespace FUI.Samples.RedDot
         [Bind("CargoSlot1", nameof(ImageElement.Color))]
         UnityEngine.Color coreTint;
         [ObservableProperty]
-        [Bind("BagItemBadge", nameof(RedDotElement.Key))]
+        [Bind("BagItemBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]
@@ -106,13 +105,13 @@ namespace FUI.Samples.RedDot
         [ObservableProperty]
         [Bind("DetailsPanel", nameof(RectTransformElement.Visible))]
         bool detailsVisible;
-        [Bind("BagDotBadge", nameof(RedDotElement.Key))]
+        [Bind("BagDotBadge", nameof(IRedDotElement.Key))]
         public RedDotKey BagDotBadge => Nodes.Item("alloy");
-        [Bind("BagCountBadge", nameof(RedDotElement.Key))]
+        [Bind("BagCountBadge", nameof(IRedDotElement.Key))]
         public RedDotKey BagCountBadge => Nodes.Item("alloy");
-        [Bind("BagCompactBadge", nameof(RedDotElement.Key))]
+        [Bind("BagCompactBadge", nameof(IRedDotElement.Key))]
         public RedDotKey BagCompactBadge => Nodes.Item("alloy");
-        [Bind("SharedBadge", nameof(RedDotElement.Key))]
+        [Bind("SharedBadge", nameof(IRedDotElement.Key))]
         public RedDotKey SharedBadge => Nodes.SharedReward;
         [Command("CargoSlot0", nameof(ButtonElement.OnClick))]
         public void SelectAlloy() => context.Execute(SamplePage.Bag, "SelectAlloy");
@@ -166,7 +165,7 @@ namespace FUI.Samples.RedDot
     {
         SampleContext context;
         [ObservableProperty]
-        [Bind("QuestClaimBadge", nameof(RedDotElement.Key))]
+        [Bind("QuestClaimBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]
@@ -177,11 +176,11 @@ namespace FUI.Samples.RedDot
         [ObservableProperty]
         [Bind("DetailsPanel", nameof(RectTransformElement.Visible))]
         bool detailsVisible;
-        [Bind("HintBadge", nameof(RedDotElement.Key))]
+        [Bind("HintBadge", nameof(IRedDotElement.Key))]
         public RedDotKey HintBadge => Nodes.QuestHint;
-        [Bind("SharedBadge", nameof(RedDotElement.Key))]
+        [Bind("SharedBadge", nameof(IRedDotElement.Key))]
         public RedDotKey SharedBadge => Nodes.SharedReward;
-        [Bind("ReadinessBadge", nameof(RedDotElement.Key))]
+        [Bind("ReadinessBadge", nameof(IRedDotElement.Key))]
         public RedDotKey ReadinessBadge => Nodes.RewardRoutes;
         internal void Configure(SampleContext value)
         {
@@ -242,7 +241,7 @@ namespace FUI.Samples.RedDot
         [Bind("Unit3Button", nameof(ImageElement.Color))]
         UnityEngine.Color unit3Tint;
         [ObservableProperty]
-        [Bind("HeroUpgradeBadge", nameof(RedDotElement.Key))]
+        [Bind("HeroUpgradeBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]
@@ -327,7 +326,7 @@ namespace FUI.Samples.RedDot
         [Bind("Message3ButtonText", nameof(TextElement.Text))]
         string message3;
         [ObservableProperty]
-        [Bind("MailItemBadge", nameof(RedDotElement.Key))]
+        [Bind("MailItemBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]
@@ -338,9 +337,9 @@ namespace FUI.Samples.RedDot
         [ObservableProperty]
         [Bind("DetailsPanel", nameof(RectTransformElement.Visible))]
         bool detailsVisible;
-        [Bind("ThreatBadge", nameof(RedDotElement.Key))]
+        [Bind("ThreatBadge", nameof(IRedDotElement.Key))]
         public RedDotKey ThreatBadge => Nodes.Threat;
-        [Bind("LinkBadge", nameof(RedDotElement.Key))]
+        [Bind("LinkBadge", nameof(IRedDotElement.Key))]
         public RedDotKey LinkBadge => Nodes.Link;
         internal void Configure(SampleContext value)
         {
@@ -407,7 +406,7 @@ namespace FUI.Samples.RedDot
     {
         SampleContext context;
         [ObservableProperty]
-        [Bind("SeasonRewardBadge", nameof(RedDotElement.Key))]
+        [Bind("SeasonRewardBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]
@@ -418,9 +417,9 @@ namespace FUI.Samples.RedDot
         [ObservableProperty]
         [Bind("DetailsPanel", nameof(RectTransformElement.Visible))]
         bool detailsVisible;
-        [Bind("WingBadge", nameof(RedDotElement.Key))]
+        [Bind("WingBadge", nameof(IRedDotElement.Key))]
         public RedDotKey WingBadge => Nodes.Season;
-        [Bind("DefaultFleetBadge", nameof(RedDotElement.Key))]
+        [Bind("DefaultFleetBadge", nameof(IRedDotElement.Key))]
         public RedDotKey DefaultFleetBadge => Nodes.Season;
         internal void Configure(SampleContext value)
         {
@@ -466,7 +465,7 @@ namespace FUI.Samples.RedDot
     {
         SampleContext context;
         [ObservableProperty]
-        [Bind("SimulationBadge", nameof(RedDotElement.Key))]
+        [Bind("SimulationBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]
@@ -527,7 +526,7 @@ namespace FUI.Samples.RedDot
     {
         SampleContext context;
         [ObservableProperty]
-        [Bind("TrackedBadge", nameof(RedDotElement.Key))]
+        [Bind("TrackedBadge", nameof(IRedDotElement.Key))]
         RedDotKey badge;
         [ObservableProperty]
         [Bind("StatusText", nameof(TextElement.Text))]

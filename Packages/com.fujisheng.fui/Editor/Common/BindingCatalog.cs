@@ -47,17 +47,6 @@ namespace FUI.Editor.Inspection
             LoadAllBindingContextInfo();
         }
 
-        [AssemblyCompilationFinished]
-        static void OnCompilationComplete(string file, List<object> messages)
-        {
-            if(instance == null)
-            {
-                return;
-            }
-
-            instance.LoadAllBindingContextInfo();
-        }
-
         void LoadAllBindingContextInfo()
         {
             contexts = new Dictionary<ContextKey, BindingManifest>();

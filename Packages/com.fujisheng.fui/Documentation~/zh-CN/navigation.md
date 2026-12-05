@@ -4,10 +4,20 @@ Generator 为每个 View Contract 生成 `Route<TViewModel>`。Route 固化 Asse
 
 ```csharp
 Routes.Initialize();
+var navigator = new NavigatorBuilder()
+    .UseFallbackProvider(viewProvider)
+    .Build();
+
 var handle = navigator.Open(Routes.SettingsView, parameter);
 ```
 
-`Open` 同步加载资源并立即呈现；`OpenAsync` 并行准备资源，按照异步调用顺序呈现。两者都执行同步 `OnOpen`，提交呈现并启动进入动画后返回，不等待动画或业务任务。投影已有 ViewModel 使用 `OpenWithViewModel` / `OpenAsyncWithViewModel`。
+## 多后端组合与 `NavigatorBuilder`
+
+`NavigatorBuilder` 将多个 `IRoutedViewProvider`、兜底 `IViewProvider`、`IMainThreadDispatcher`、`IInputGate` 与日志器的装配收敛为流式调用，内部自动通过 `CompositeViewProvider` 按路由分派，从而让单个 `Navigator` 同时托管 UGUI 与 URUI 页面，而业务 ViewModel 与 Presenter 无需感知后端。
+
+## 同步、并行异步与视图自带过渡
+
+`Open` 同步加载资源并立即呈现；`OpenAsync` 并行准备资源，按照异步调用顺序呈现。两者都执行同步 `OnOpen`，提交呈现并启动进入动画后返回，不等待动画或业务任务。当 `RoutePolicy` 未指定 `EnterTransitionProvider` / `ExitTransitionProvider` 时，`Navigator` 会自动回退到页面自身实现的 `IViewTransitionSource`（随 `FUI.Transitions` 一并位于 `FUI.Core`）。投影已有 ViewModel 使用 `OpenWithViewModel` / `OpenAsyncWithViewModel`。
 
 先发起多个调用，再分别 await，资源才能并行准备：
 

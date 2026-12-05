@@ -140,7 +140,7 @@ namespace FUI.Rendering.URUI.Tests
 
             Assert.That(host.ChildCount, Is.InRange(1, 21));
             Assert.That(list.GetItemView(999), Is.Null);
-            ((IScrollableListView)list).ScrollRequest.Value = new ItemScrollRequest(999, 1);
+            ((IListView)list).ScrollRequest.Value = new ItemScrollRequest(999, 1);
             yield return null;
             yield return null;
 
@@ -148,13 +148,13 @@ namespace FUI.Rendering.URUI.Tests
             Assert.That(list.GetItemView(999), Is.Not.Null);
             Assert.That(list.GetItemView(0), Is.Null);
 
-            ((IScrollableListView)list).ScrollRequest.Value = new ItemScrollRequest(0, 2);
+            ((IListView)list).ScrollRequest.Value = new ItemScrollRequest(0, 2);
             yield return null;
             yield return null;
             Assert.That(list.TryGetRealizedItem(0, out _), Is.True);
             Assert.That(list.TryGetRealizedItem(999, out _), Is.False);
 
-            ((IScrollableListView)list).ScrollRequest.Value = new ItemScrollRequest(500, 3);
+            ((IListView)list).ScrollRequest.Value = new ItemScrollRequest(500, 3);
             yield return null;
             yield return null;
             var previous = horizontal ? viewport.ScrollOffset.x : viewport.ScrollOffset.y;
@@ -444,7 +444,7 @@ namespace FUI.Rendering.URUI.Tests
             view.Initialize();
             view.GetElement<ITextElement>("Title").Text.Value = "updated";
             Assert.AreEqual("updated", scope.Root.Q(className: "caption").Text);
-            var progress = view.GetElement<IFloatValueElement>("Progress");
+            var progress = view.GetElement<IProgressElement>("Progress");
             progress.Value.Value = .4f;
             Assert.AreEqual("40%", scope.Root.Q(className: "fill").Style.Get("width"));
             progress.Value.Value = 2;

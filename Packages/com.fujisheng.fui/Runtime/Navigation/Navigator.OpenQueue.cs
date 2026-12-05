@@ -25,17 +25,32 @@ namespace FUI.Navigation
             public IViewProvider Provider;
             public OpenRequestState State;
             public bool PreparationFinished;
+            public bool CommittingAsync;
             public CancellationTokenSource Cancellation;
             public CancellationToken Token;
             public CancellationTokenRegistration Registration;
             public LinkedListNode<OpenRequest> QueueNode;
-            public readonly Dictionary<Route, Queue<IPreloadLease>> Resources = new Dictionary<Route, Queue<IPreloadLease>>();
+            public readonly Dictionary<Route, Queue<PreparedResource>> Resources = new Dictionary<Route, Queue<PreparedResource>>();
             public readonly TaskCompletionSource<ViewHandle> Completion = new TaskCompletionSource<ViewHandle>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        /// <summary>包装预热租约并标记其是否来自共享 Preload 池，供取消或失败回滚时恢复。</summary>
+        readonly struct PreparedResource
+        {
+            public readonly IPreloadLease Lease;
+            public readonly bool FromSharedPreload;
+
+            public PreparedResource(IPreloadLease lease, bool fromSharedPreload)
+            {
+                Lease = lease;
+                FromSharedPreload = fromSharedPreload;
+            }
         }
 
         readonly LinkedList<OpenRequest> openRequests = new LinkedList<OpenRequest>();
         bool drainingOpens;
         int openGeneration;
+        int drainGeneration;
 
         ValueTask<ViewHandle> EnqueueOpen(Route route, ObservableObject viewModel, object param, OpenOptions options, CancellationToken token)
         {
@@ -81,15 +96,23 @@ namespace FUI.Navigation
             }
             catch (Exception exception)
             {
-                await executionContext.SwitchToMainThreadAsync();
-                FailOpenRequest(request, exception);
+                try
+                {
+                    await executionContext.SwitchToMainThreadAsync();
+                    FailOpenRequest(request, exception);
+                }
+                catch (Exception switchException)
+                {
+                    LogFailure(null, "PrepareOpenSwitch", switchException, "Fail open request directly");
+                    request.Completion.TrySetException(exception);
+                }
             }
             finally
             {
                 request.PreparationFinished = true;
                 if (request.State == OpenRequestState.Finished)
                 {
-                    request.Cancellation.Dispose();
+                    TryDisposeCancellation(request);
                 }
             }
         }
@@ -115,10 +138,13 @@ namespace FUI.Navigation
         async Task PrepareOpenResourceAsync(OpenRequest request, Route route)
         {
             IPreloadLease lease = null;
+            var fromSharedPreload = false;
             try
             {
                 request.Token.ThrowIfCancellationRequested();
-                lease = TakePreload(route) ?? await request.Provider.PreloadAsync(route.Descriptor, request.Token);
+                var sharedPreload = TakePreload(route);
+                fromSharedPreload = sharedPreload != null;
+                lease = sharedPreload ?? await request.Provider.PreloadAsync(route.Descriptor, request.Token);
                 await executionContext.SwitchToMainThreadAsync();
                 request.Token.ThrowIfCancellationRequested();
                 if (lease == null || !lease.Route.Equals(route.Descriptor))
@@ -131,20 +157,38 @@ namespace FUI.Navigation
                 }
                 if (!request.Resources.TryGetValue(route, out var resources))
                 {
-                    resources = new Queue<IPreloadLease>();
+                    resources = new Queue<PreparedResource>();
                     request.Resources.Add(route, resources);
                 }
-                resources.Enqueue(lease);
+                resources.Enqueue(new PreparedResource(lease, fromSharedPreload));
                 lease = null;
             }
             catch (Exception exception)
             {
-                await executionContext.SwitchToMainThreadAsync();
-                FailOpenRequest(request, exception);
+                try
+                {
+                    await executionContext.SwitchToMainThreadAsync();
+                    FailOpenRequest(request, exception);
+                }
+                catch (Exception switchException)
+                {
+                    LogFailure(null, "PrepareResourceSwitch", switchException, "Fail open request directly");
+                    request.Completion.TrySetException(exception);
+                }
             }
             finally
             {
-                DisposePreparedResource(lease);
+                if (lease != null)
+                {
+                    if (fromSharedPreload && CanRestoreSharedPreload(request) && executionContext.IsMainThread)
+                    {
+                        RestorePreload(route, lease);
+                    }
+                    else
+                    {
+                        DisposePreparedResource(lease);
+                    }
+                }
             }
         }
 
@@ -159,19 +203,30 @@ namespace FUI.Navigation
             {
                 // 取消回调不能产生无人观察的异常。
                 LogFailure(null, "CancelQueuedOpen", exception, "Cancellation dispatch failed");
+                request.Completion.TrySetCanceled(request.Token);
             }
         }
 
         void DrainOpenRequests()
         {
-            if (drainingOpens || shuttingDown)
+            if (drainingOpens || shuttingDown || openRequests.Count == 0)
             {
                 return;
             }
+            _ = DrainOpenRequestsAsync(drainGeneration);
+        }
+
+        async Task DrainOpenRequestsAsync(int expectedDrainGeneration)
+        {
+            if (drainingOpens || shuttingDown || drainGeneration != expectedDrainGeneration)
+            {
+                return;
+            }
+
             drainingOpens = true;
             try
             {
-                while (openRequests.Count > 0)
+                while (!shuttingDown && drainGeneration == expectedDrainGeneration && openRequests.Count > 0)
                 {
                     var request = openRequests.First.Value;
                     if (request.Token.IsCancellationRequested)
@@ -183,31 +238,60 @@ namespace FUI.Navigation
                     {
                         break;
                     }
+
                     request.State = OpenRequestState.Committing;
+                    request.CommittingAsync = true;
                     try
                     {
-                        var handle = OpenSync(request.Route, request.ViewModel, request.Param, request.Options,
-                            OpenOrigin.Explicit, ViewHandle.Invalid, new HashSet<Route>(), request);
+                        var handle = await OpenAsyncCore(
+                            request.Route,
+                            request.ViewModel,
+                            request.Param,
+                            request.Options,
+                            OpenOrigin.Explicit,
+                            ViewHandle.Invalid,
+                            new HashSet<Route>(),
+                            request);
+                        if (request.State == OpenRequestState.Finished || request.Generation != openGeneration)
+                        {
+                            continue;
+                        }
                         FinishOpenRequest(request);
                         request.Completion.TrySetResult(handle);
                     }
                     catch (Exception exception)
                     {
-                        // 提交是主线程同步事务；异常已由 OpenSync 释放页面和依赖。
+                        if (request.State == OpenRequestState.Finished)
+                        {
+                            continue;
+                        }
+                        // 提交阶段已在 OpenAsyncCore 内完成回滚，允许 Finish/Fail 完成该请求。
                         request.State = OpenRequestState.Ready;
-                        FailOpenRequest(request, exception);
+                        FailOpenRequest(request, exception, drainNext: false);
+                    }
+                    finally
+                    {
+                        request.CommittingAsync = false;
+                        if (request.State == OpenRequestState.Finished)
+                        {
+                            TryDisposeCancellation(request);
+                        }
                     }
                 }
             }
             finally
             {
-                drainingOpens = false;
+                if (drainGeneration == expectedDrainGeneration)
+                {
+                    drainingOpens = false;
+                }
             }
         }
 
-        void FailOpenRequest(OpenRequest request, Exception exception)
+        void FailOpenRequest(OpenRequest request, Exception exception, bool drainNext = true, bool allowDuringCommit = false)
         {
-            if (request.State == OpenRequestState.Finished || request.State == OpenRequestState.Committing)
+            if (request.State == OpenRequestState.Finished
+                || (!allowDuringCommit && request.State == OpenRequestState.Committing))
             {
                 return;
             }
@@ -220,7 +304,10 @@ namespace FUI.Navigation
             {
                 request.Completion.TrySetException(exception);
             }
-            DrainOpenRequests();
+            if (drainNext)
+            {
+                DrainOpenRequests();
+            }
         }
 
         void FinishOpenRequest(OpenRequest request)
@@ -241,21 +328,44 @@ namespace FUI.Navigation
             {
                 LogFailure(null, "CancelPreparedResources", exception, "Continue releasing resources");
             }
-            foreach (var resources in request.Resources.Values)
+            var canRestorePreloads = CanRestoreSharedPreload(request);
+            foreach (var pair in request.Resources)
             {
+                var resources = pair.Value;
                 while (resources.Count > 0)
                 {
-                    DisposePreparedResource(resources.Dequeue());
+                    var prepared = resources.Dequeue();
+                    if (prepared.FromSharedPreload && canRestorePreloads)
+                    {
+                        RestorePreload(pair.Key, prepared.Lease);
+                    }
+                    else
+                    {
+                        DisposePreparedResource(prepared.Lease);
+                    }
                 }
             }
             request.Resources.Clear();
-            if (request.PreparationFinished)
+            TryDisposeCancellation(request);
+        }
+
+        bool CanRestoreSharedPreload(OpenRequest request)
+        {
+            return request != null
+                && !shuttingDown
+                && request.Generation == openGeneration
+                && ReferenceEquals(request.Provider, viewProvider);
+        }
+
+        static void TryDisposeCancellation(OpenRequest request)
+        {
+            if (request.PreparationFinished && !request.CommittingAsync)
             {
                 request.Cancellation.Dispose();
             }
         }
 
-        static IPreloadLease TakePreparedResource(OpenRequest request, Route route)
+        static PreparedResource TakePreparedResource(OpenRequest request, Route route)
         {
             if (!request.Resources.TryGetValue(route, out var resources) || resources.Count == 0)
             {
@@ -292,9 +402,19 @@ namespace FUI.Navigation
         void CancelPendingOpens()
         {
             openGeneration++;
+            drainGeneration++;
+            drainingOpens = false;
             foreach (var request in openRequests.ToArray())
             {
-                FailOpenRequest(request, new OperationCanceledException(request.Token));
+                try
+                {
+                    request.Cancellation.Cancel();
+                }
+                catch (Exception exception)
+                {
+                    LogFailure(null, "CancelPendingOpen", exception, "Continue shutdown");
+                }
+                FailOpenRequest(request, new OperationCanceledException(request.Token), drainNext: false, allowDuringCommit: true);
             }
         }
     }
